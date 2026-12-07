@@ -7,6 +7,7 @@ diagrams included). Har chapter par: original lesson (English, read-only import)
 chalne wale **coding challenges** (tests lab mein hi run hote hain), aur **7 live simulators**
 jisme concepts ko haath se ghumake samjha jaata hai.
 
+**Live site:** [naksha-sys-hinglish.vercel.app](https://naksha-sys-hinglish.vercel.app/)
 **Author:** [neerajgir](https://github.com/neerajgir) · X: [@NG2374](https://x.com/NG2374)
 
 ---
