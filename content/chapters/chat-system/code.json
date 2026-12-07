@@ -1,0 +1,34 @@
+{
+  "snippets": [
+    {
+      "id": "channel-sequencer",
+      "title": "Local Sequence Generator — message ID = order",
+      "note": "Har channel ka apna counter — sequence sirf us channel ke andar chahiye, isliye global coordinator ki zarurat nahi.",
+      "code": "// Local sequence: IDs sirf channel ke andar unique honi chahiye\n// Group chat: primary key = (channel_id, message_id)\nclass ChannelSequencer {\n  constructor() {\n    this.counters = new Map()\n  }\n\n  nextMessageId(channelId) {\n    const n = (this.counters.get(channelId) || 0) + 1\n    this.counters.set(channelId, n)\n    return n\n  }\n}\n\nconst seq = new ChannelSequencer()\nseq.nextMessageId('chat:42') // 1 — pehla message\nseq.nextMessageId('chat:42') // 2 — order decide yahi karta hai\nseq.nextMessageId('chat:99') // 1 — doosre channel ka counter alag"
+    },
+    {
+      "id": "message-sync-cursor",
+      "title": "cur_max_message_id — multi-device sync",
+      "note": "Do conditions: recipient = me, aur message id > cursor — tabhi message 'naya' hai.",
+      "code": "class DeviceSync {\n  constructor(userId, startCursor = 0) {\n    this.userId = userId\n    this.cursor = startCursor // cur_max_message_id\n  }\n\n  sync(messages) {\n    // naya message = recipient main hoon AND id > cursor\n    const fresh = messages.filter(\n      (m) => m.recipientId === this.userId && m.id > this.cursor\n    )\n    fresh.sort((a, b) => a.id - b.id) // order by message id\n    if (fresh.length) this.cursor = fresh[fresh.length - 1].id\n    return fresh\n  }\n}\n\nconst d = new DeviceSync('me', 0)\nd.sync([\n  { id: 5, recipientId: 'me' },\n  { id: 2, recipientId: 'someone' }, // mera nahi\n  { id: 7, recipientId: 'me' }\n])\n// [{ id: 5 }, { id: 7 }], cursor = 7"
+    },
+    {
+      "id": "heartbeat-presence",
+      "title": "Heartbeat Presence — online/offline",
+      "note": "Threshold (jaise 30s) tak heartbeat na aaye to offline — time injectable hai taaki tests deterministic rahen.",
+      "code": "class PresenceService {\n  constructor(thresholdMs = 30000) {\n    this.thresholdMs = thresholdMs\n    this.lastBeat = new Map() // userId -> timestamp (bahar se aata hai, Date.now nahi)\n  }\n\n  heartbeat(userId, at) {\n    this.lastBeat.set(userId, at)\n  }\n\n  isOnline(userId, now) {\n    const last = this.lastBeat.get(userId)\n    if (last === undefined) return false // kabhi heartbeat hi nahi aayi\n    return now - last <= this.thresholdMs\n  }\n}\n\nconst p = new PresenceService(30000)\np.heartbeat('a', 1000)\np.isOnline('a', 10000)  // true — threshold ke andar\np.isOnline('a', 40000)  // false — 30s se zyada ho gaya"
+    },
+    {
+      "id": "websocket-delivery",
+      "title": "Chat Hub — WebSocket delivery (multi-device)",
+      "note": "Har user ke devices ke connections registry mein — offline ho to push notification ka raasta.",
+      "code": "class ChatHub {\n  constructor() {\n    this.conns = new Map() // userId -> [conn, ...] (conn = WebSocket jaisa)\n  }\n\n  connect(userId, conn) {\n    if (!this.conns.has(userId)) this.conns.set(userId, [])\n    this.conns.get(userId).push(conn)\n  }\n\n  deliver(userId, message) {\n    const list = this.conns.get(userId) || []\n    if (list.length === 0) return 'push-notification' // offline\n    for (const c of list) c.send(message) // multiple devices: sab par\n    return 'delivered:' + list.length\n  }\n}\n\nconst inbox = []\nconst hub = new ChatHub()\nhub.connect('b', { send: (m) => inbox.push(m) })\nhub.deliver('b', { text: 'hi' }) // 'delivered:1'\nhub.deliver('ghost', { text: 'hi' }) // 'push-notification'"
+    },
+    {
+      "id": "group-inbox-fanout",
+      "title": "Group Chat — inbox fanout",
+      "note": "Har member ke inbox mein copy — sync simple, par 100 members = 100 copies per message.",
+      "code": "function fanoutToInboxes(message, members, inboxes) {\n  // message: { channelId, id, text }, inboxes: Map<userId, []>\n  for (const m of members) {\n    if (!inboxes.has(m)) inboxes.set(m, [])\n    inboxes.get(m).push({\n      channelId: message.channelId,\n      id: message.id,\n      text: message.text\n    })\n  }\n  return inboxes\n}\n\nconst inboxes = new Map()\nfanoutToInboxes({ channelId: 'g1', id: 1, text: 'hello' }, ['a', 'b', 'c'], inboxes)\ninboxes.get('a').length // 1 — har member ke paas apni copy\ninboxes.get('b')[0].text // 'hello'"
+    }
+  ]
+}

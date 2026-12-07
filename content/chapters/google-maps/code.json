@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "geohash-encode",
+      "title": "Geohash encoding — area to string",
+      "note": "Lat/long ko base-32 geohash string mein encode karo — prefix match = nearby.",
+      "code": "const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'\n\nfunction encodeGeohash(lat, lng, precision = 9) {\n  let latRange = [-90, 90]\n  let lngRange = [-180, 180]\n  let hash = ''\n  let bits = 0\n  let bitWidth = 0\n  let isLng = true\n\n  while (hash.length < precision) {\n    // London: -122.4194 → latRange/lngRange ke mid se compare karke 1 bit nikaalo\n    const range = isLng ? lngRange : latRange\n    const value = isLng ? lng : lat\n    const mid = (range[0] + range[1]) / 2\n    const bit = value >= mid ? 1 : 0\n    if (bit) range[0] = mid\n    else range[1] = mid\n\n    isLng = !isLng\n    bits = (bits << 1) | bit\n    if (++bitWidth === 5) {\n      hash += BASE32[bits]\n      bits = 0\n      bitWidth = 0\n    }\n  }\n  return hash\n}\n\nencodeGeohash(37.7749, -122.4194, 5) // San Francisco → '9q8yy' (same prefix = same region)\n"
+    },
+    {
+      "id": "haversine",
+      "title": "Haversine distance — do points ke beech",
+      "note": "Map par 'kitna door' nikalne ka classic formula — km return karta hai.",
+      "code": "function haversineKm(lat1, lon1, lat2, lon2) {\n  const R = 6371 // Earth radius in km\n  const toRad = (deg) => (deg * Math.PI) / 180\n\n  const dLat = toRad(lat2 - lat1)\n  const dLon = toRad(lon2 - lon1)\n  const a =\n    Math.sin(dLat / 2) ** 2 +\n    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2\n  return 2 * R * Math.asin(Math.sqrt(a))\n}\n\nhaversineKm(37.7749, -122.4194, 34.0522, -118.2437) // SF → LA ≈ 559 km\n"
+    },
+    {
+      "id": "astar-grid",
+      "title": "A* — grid pathfinding ka mini version",
+      "note": "Destination ki taraf heuristic lagane se A* Dijkstra se kam nodes explore karta hai.",
+      "code": "function aStar(grid, start, goal) {\n  const key = ([r, c]) => r + ',' + c\n  const h = ([r, c]) => Math.abs(r - goal[0]) + Math.abs(c - goal[1]) // Manhattan\n  const open = [{ pos: start, g: 0, f: h(start) }]\n  const cameFrom = new Map()\n  const gScore = new Map([[key(start), 0]])\n\n  while (open.length) {\n    open.sort((a, b) => a.f - b.f)\n    const { pos } = open.shift()\n    if (key(pos) === key(goal)) {\n      const path = [pos]\n      let cur = key(pos)\n      while (cameFrom.has(cur)) {\n        const prev = cameFrom.get(cur)\n        path.unshift(prev)\n        cur = key(prev)\n      }\n      return path\n    }\n\n    const [r, c] = pos\n    for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {\n      const nr = r + dr, nc = c + dc\n      if (nr < 0 || nc < 0 || nr >= grid.length || nc >= grid[0].length || grid[nr][nc] === 1) continue // wall + bounds\n      const g = gScore.get(key(pos)) + 1\n      if (g < (gScore.get(nr + ',' + nc) ?? Infinity)) {\n        gScore.set(nr + ',' + nc, g)\n        cameFrom.set(nr + ',' + nc, pos)\n        open.push({ pos: [nr, nc], g, f: g + h([nr, nc]) })\n      }\n    }\n  }\n  return null // no path\n}\n"
+    }
+  ]
+}

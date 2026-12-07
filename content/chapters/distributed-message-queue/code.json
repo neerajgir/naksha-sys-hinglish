@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "wal-log",
+      "title": "Append-only WAL log — broker ka dil",
+      "note": "Segments mein todo, append karo, offset se padho. Delete kuch nahi hota — retention par purane segments drop hote hain.",
+      "code": "class PartitionLog {\n  constructor(segmentSize = 4) {\n    this.segmentSize = segmentSize\n    this.segments = [[]]   // har segment messages ka array\n    this.totalOffset = 0\n  }\n\n  append(message) {\n    let seg = this.segments[this.segments.length - 1]\n    if (seg.length >= this.segmentSize) {\n      seg = []                       // naya active segment\n      this.segments.push(seg)\n    }\n    const offset = this.totalOffset++\n    seg.push({ offset, ...message })\n    return offset                    // producer ko offset wapas\n  }\n\n  read(offset) {\n    const segIndex = Math.floor(offset / this.segmentSize)\n    const seg = this.segments[segIndex]\n    if (!seg) return null\n    return seg.find((m) => m.offset === offset) ?? null\n  }\n\n  // retention: pehle ke segments delete (read-only ho gaye)\n  truncate(keepFromSegment) {\n    this.segments = this.segments.slice(keepFromSegment)\n  }\n}\n\nconst log = new PartitionLog(2)\nlog.append({ value: 'm1' })  // 0\nlog.append({ value: 'm2' })  // 1\nlog.append({ value: 'm3' })  // 2 → naya segment\nlog.read(1)                  // { offset: 1, value: 'm2' }\n"
+    },
+    {
+      "id": "partition-router",
+      "title": "Partition router — hash(key) % N",
+      "note": "Same key hamesha same partition par jaati hai, isliye us key ka order bacha rehta hai.",
+      "code": "function hashStr(str) {\n  let h = 0x811c9dc5\n  for (let i = 0; i < str.length; i++) {\n    h ^= str.charCodeAt(i)\n    h = Math.imul(h, 0x01000193) >>> 0\n  }\n  return h >>> 0\n}\n\nclass Topic {\n  constructor(numPartitions) {\n    this.partitions = Array.from({ length: numPartitions }, () => ({ messages: [], offset: 0 }))\n  }\n\n  partitionFor(key) {\n    if (key == null) {\n      // key nahi hai → round robin\n      this._rr = ((this._rr ?? 0) + 1) % this.partitions.length\n      return this._rr\n    }\n    return hashStr(String(key)) % this.partitions.length\n  }\n\n  produce(key, value) {\n    const p = this.partitionFor(key)\n    const partition = this.partitions[p]\n    partition.messages.push({ offset: partition.offset++, key, value })\n    return { partition: p, offset: partition.offset - 1 }\n  }\n}\n\nconst t = new Topic(3)\n// same user ke messages → same partition → order preserved\nt.produce('user:1', 'login')\nt.produce('user:1', 'update-cart')\n"
+    },
+    {
+      "id": "consumer-group",
+      "title": "Consumer group — partition assignment",
+      "note": "Group ke andar ek partition ek hi consumer ko milta hai. 4 partition par 5 consumer? Ek idle baithta hai.",
+      "code": "function assignPartitions(partitions, consumers) {\n  // round-robin assignment; consumers > partitions handled by extra idle\n  const assignment = new Map(consumers.map((c) => [c, []]))\n  partitions.forEach((p, i) => {\n    const consumer = consumers[i % consumers.length]\n    assignment.get(consumer).push(p)\n  })\n  return assignment\n}\n\nassignPartitions(\n  ['p0', 'p1', 'p2', 'p3'],\n  ['c1', 'c2']\n)\n// c1 → [p0, p2], c2 → [p1, p3]\n\n// group mein maximal parallel readers = partition count\n"
+    }
+  ]
+}

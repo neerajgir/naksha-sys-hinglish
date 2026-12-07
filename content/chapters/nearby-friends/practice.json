@@ -1,0 +1,136 @@
+{
+  "quiz": [
+    {
+      "q": "Nearby friends aur proximity service (jaise \"nearby restaurants\") mein sabse bada farq kya hai?",
+      "options": [
+        "Nearby friends mein locations constantly badalti hain, restaurants ki nahi",
+        "Nearby friends sirf iOS par chalta hai",
+        "Restaurants ko DB ki zaroorat nahi",
+        "Nearby friends mein CDN use nahi hota"
+      ],
+      "answer": 0,
+      "why": "Restaurants ke addresses static hote hain (offline index, geohash grid). Users ki location har 30s mein badalti hai — live WebSocket + pub/sub chahiye."
+    },
+    {
+      "q": "Redis location cache mein TTL kyun lagate hain?",
+      "options": [
+        "Disk space bachane ke liye",
+        "Kaam khatam user automatically inactive mark ho jaye — stale location na dikhe",
+        "Security ke liye",
+        "Kyunki Redis TTL ke bina start nahi hota"
+      ],
+      "answer": 1,
+      "why": "TTL expire = user ne update bhejna band kiya = user inactive. Poora system ko dekh bhi nahi padta — kaun online hai ye TTL khud bata deta hai."
+    },
+    {
+      "q": "Location update QPS estimate kaise nikalta hai?",
+      "options": [
+        "Total users × 400 friends",
+        "Concurrent users ÷ refresh interval",
+        "Total users ÷ 86,400",
+        "Partitions ÷ consumers"
+      ],
+      "answer": 1,
+      "why": "10M concurrent users, har 30s mein ek update → 10M/30 ≈ 334K updates/sec. Friends count fan-out mein use hota hai, QPS mein nahi."
+    },
+    {
+      "q": "Redis pub/sub scale karte waqt consistent hashing kyun use karte hain?",
+      "options": [
+        "Ye faster syntax deta hai",
+        "Node add/remove par minimal channels move hon",
+        "Ye messages ko encrypt karta hai",
+        "Iske bina Redis chal nahi sakta"
+      ],
+      "answer": 1,
+      "why": "Plain modulo mein ek node add hua to almost saare channels shift ho jate hain aur massive resubscription storm aata hai. Consistent hashing se sirf thoda fraction move hota hai."
+    },
+    {
+      "q": "\"Random nearby person\" feature ke liye pub/sub channels kis basis par banate hain?",
+      "options": [
+        "user_id par",
+        "Geohash par",
+        "Timestamp par",
+        "Friendship par"
+      ],
+      "answer": 1,
+      "why": "Geohash channel = ek area ke sab log. Area mein aaye to us area ke channel par subscribe karo, location update wahi area ke channel par publish hoti hai."
+    },
+    {
+      "q": "WebSocket server ko gracefully remove karne ka sahi tareeka kya hai?",
+      "options": [
+        "Seedha server band kar do",
+        "LB mein \"draining\" mark karo, naye connections roko, purane politely close karo",
+        "Sab clients ko block kar do",
+        "Purane connections ka wait mat karo"
+      ],
+      "answer": 1,
+      "why": "Draining se naye connections kisi aur server par jate hain, aur purane clients ko clean close milta hai — thundering herd / sudden disconnect nahi hota."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design the backend for a Nearby Friends feature used by 100M daily users. Walk through architecture, data flow, and scaling.",
+      "answer": "Requirements: 5-mile radius, 30s refresh, 10M concurrent, ~334K location updates/sec, eventual consistency. High-level: client ↔ LB ↔ WebSocket servers (stateful, persistent). REST API for friends/profile. Redis location cache with TTL (user_id → lat,lng,ts). Cassandra location-history DB for analytics. Redis pub/sub with per-user channels. Flow: client sends location → WS server writes history + updates cache + publishes on user's channel → subscribed WS servers (friends' servers) filter by distance and push to friend clients. Scaling: WS servers drained gracefully on removal; cache sharded; user DB sharded by user_id; pub/sub cluster distributed (200GB channel memory, ~140 servers for 14M pushes/sec at 100K/server) with ZooKeeper service discovery + consistent hashing. Client init: fetch friends, subscribe channels, seed locations from cache."
+    },
+    {
+      "q": "How would you add a 'random nearby person' feature without redesigning the whole system?",
+      "answer": "Geohash-based channels add karo. Duniya ko geohash cells mein in grid — har cell ka ek pub/sub channel. User apne current geohash (aur border cells) par subscribe kare. Location update par server user ke geohash channel par publish kare. Jo bhi same cell mein hai use random person ke roop mein dikh sakta hai. Extra: rate-limit / privacy controls (opt-in), aur random selection ke liye server-side sampling. Friends feature ko chhune ki zaroorat nahi — sirf ek naya channel space add hota hai."
+    },
+    {
+      "q": "What breaks if Redis pub/sub loses a message, and how do you handle cases where that's unacceptable?",
+      "answer": "Redis pub/sub fire-and-forget hai — subscriber offline ya network blip par message drop. Nearby friends ke liye acceptable (next 30s update aa jayega, eventual consistency). Unacceptable cases mein (chat message, payment event) durable log chahiye — Kafka with retention + consumer offsets, ya Redis Streams (XADD/XREADGROUP). Pattern: pub/sub for live fan-out, aur durable store se replay/recovery. Iska simple jawab: design mein dono layers bata do — pub/sub live fan-out ke liye, aur durable log (Kafka/Streams) replay ke liye."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "qps-math",
+      "text": "10M concurrent users hain, refresh 30s. (a) location update QPS? (b) agar har user ke 400 friends ka 10% online hai, to total fan-out pushes/sec? (c) agar radius 5 mile se 20 mile kar dein to kya badlega — QPS ya fan-out?",
+      "hint": "Radius badalne se kaunse friends filter hote hain — number of pushes (fan-out) badhega, updates/sec nahi."
+    },
+    {
+      "id": "channel-placement",
+      "text": "100M users ke 100M channels hain aur 140 Redis nodes. Ek diagram banao: WebSocket server 1, server 2, aur ZooKeeper mein kya store hoga. Phir batao server 1 ko know kaise hoga ki user 42 ka channel kahan hai.",
+      "hint": "ZooKeeper mein hash ring / channel→node mapping. WS server startup par mapping fetch karke in-memory cache kare."
+    },
+    {
+      "id": "failure-scenario",
+      "text": "Ek Redis node crash ho gaya jis par 500K channels hain. Kya hota hai aur recovery ka plan likho. Users ko kaisa experience hoga?",
+      "hint": "Channels move → WS servers resubscribe → kuch updates miss. Consistent hashing se sirf us node ka share move hota hai, poora cluster nahi."
+    },
+    {
+      "id": "api-design",
+      "text": "WebSocket messages ke 5 types ke liye JSON schema likho (init, location update, friend location, subscribe, unsubscribe). Har message mein ek `type` field aur zaroori payload fields rakho.",
+      "hint": "friend location mein friendId, lat, lng, timestamp zaroori honge."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "ttl-cache",
+      "title": "TTL-based location cache",
+      "brief": "`TtlLocationCache(ttlMs)` banao with `update(userId, lat, lng, now)` aur `get(userId, now)`. Agar entry `now - ts > ttlMs` ho jaye to `get` `null` return kare (aur entry delete kare). `activeCount(now)` bache hue valid users count kare.",
+      "starterCode": "class TtlLocationCache {\n  constructor(ttlMs) {\n    this.ttlMs = ttlMs\n    this.store = new Map()\n  }\n\n  update(userId, lat, lng, now = Date.now()) {\n    // TODO: store { lat, lng, ts: now }\n  }\n\n  get(userId, now = Date.now()) {\n    // TODO: missing/expired par null; expired entry delete karo\n    return null\n  }\n\n  activeCount(now = Date.now()) {\n    // TODO: valid entries count karo\n    return 0\n  }\n}",
+      "tests": [
+        "const c = new TtlLocationCache(1000)\nc.update('u1', 1, 2, 0)\nassert.equal(c.get('u1', 500).lat, 1, 'TTL ke andar value milni chahiye')",
+        "const c = new TtlLocationCache(1000)\nc.update('u1', 1, 2, 0)\nassert.equal(c.get('u1', 1500), null, 'TTL ke baad null')",
+        "const c = new TtlLocationCache(1000)\nc.update('u1', 1, 2, 0)\nassert.equal(c.get('nobody', 0), null, 'missing key par null')",
+        "const c = new TtlLocationCache(1000)\nc.update('u1', 1, 2, 0)\nc.update('u2', 3, 4, 0)\nassert.equal(c.activeCount(500), 2, 'dono active hain')",
+        "const c = new TtlLocationCache(1000)\nc.update('u1', 1, 2, 0)\nc.update('u2', 3, 4, 0)\nassert.equal(c.activeCount(2000), 0, 'expire par zero active')"
+      ],
+      "solution": "class TtlLocationCache {\n  constructor(ttlMs) {\n    this.ttlMs = ttlMs\n    this.store = new Map()\n  }\n\n  update(userId, lat, lng, now = Date.now()) {\n    this.store.set(userId, { lat, lng, ts: now })\n  }\n\n  get(userId, now = Date.now()) {\n    const entry = this.store.get(userId)\n    if (!entry) return null\n    if (now - entry.ts > this.ttlMs) {\n      this.store.delete(userId)\n      return null\n    }\n    return entry\n  }\n\n  activeCount(now = Date.now()) {\n    let count = 0\n    for (const id of [...this.store.keys()]) {\n      if (this.get(id, now)) count++\n    }\n    return count\n  }\n}"
+    },
+    {
+      "id": "nearby-filter",
+      "title": "Filter friends within radius",
+      "brief": "`nearbyFriends(myLocation, friends, radiusMiles)` banao. Friends mein se sirf `online` walon ko lo, `distance` (miles) nikaalo (`distanceMiles` diya hua hai), radius ke andar filter karo, distance ke hisaab se sort karo (nearest pehle) aur top `limit` (default 20) return karo. Fast lookup ke liye lat/lng par squared distance se pehle filter karo.",
+      "starterCode": "function distanceMiles(a, b) {\n  const R = 3958.8\n  const toRad = (d) => (d * Math.PI) / 180\n  const dLat = toRad(b.lat - a.lat)\n  const dLng = toRad(b.lng - a.lng)\n  const h =\n    Math.sin(dLat / 2) ** 2 +\n    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2\n  return 2 * R * Math.asin(Math.sqrt(h))\n}\n\nfunction nearbyFriends(myLocation, friends, radiusMiles = 5, limit = 20) {\n  // TODO: online filter → distance → radius filter → sort → limit\n  return []\n}",
+      "tests": [
+        "const me = { lat: 0, lng: 0 }\nconst friends = [\n  { id: 'a', online: true, lat: 0, lng: 0.01 },\n  { id: 'b', online: true, lat: 0, lng: 0.05 },\n  { id: 'c', online: false, lat: 0, lng: 0.01 },\n]\nconst out = nearbyFriends(me, friends, 5)\nassert.equal(out.length, 2, 'offline friend filter out ho')",
+        "const me = { lat: 0, lng: 0 }\nconst friends = [\n  { id: 'far', online: true, lat: 0, lng: 1 },\n  { id: 'near', online: true, lat: 0, lng: 0.01 },\n]\nconst out = nearbyFriends(me, friends, 5)\nassert.equal(out[0].id, 'near', 'nearest pehle aaye')",
+        "const me = { lat: 0, lng: 0 }\nconst friends = [{ id: 'x', online: true, lat: 0, lng: 1.0 }]\nassert.equal(nearbyFriends(me, friends, 5).length, 0, '5 mile se door wale hatao')",
+        "const me = { lat: 0, lng: 0 }\nconst friends = []\nfor (let i = 0; i < 30; i++) friends.push({ id: 'f' + i, online: true, lat: 0, lng: 0.001 * (i + 1) })\nconst out = nearbyFriends(me, friends, 5)\nassert.equal(out.length, 20, 'limit default 20')",
+        "const me = { lat: 0, lng: 0 }\nconst friends = [{ id: 'a', online: true, lat: 0, lng: 0.01 }]\nconst out = nearbyFriends(me, friends, 5)\nassert.equal(out[0].distance.toFixed(2), '0.69', 'distance miles mein ho')"
+      ],
+      "solution": "function distanceMiles(a, b) {\n  const R = 3958.8\n  const toRad = (d) => (d * Math.PI) / 180\n  const dLat = toRad(b.lat - a.lat)\n  const dLng = toRad(b.lng - a.lng)\n  const h =\n    Math.sin(dLat / 2) ** 2 +\n    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2\n  return 2 * R * Math.asin(Math.sqrt(h))\n}\n\nfunction nearbyFriends(myLocation, friends, radiusMiles = 5, limit = 20) {\n  return friends\n    .filter((f) => f.online)\n    .map((f) => {\n      const distance = distanceMiles(myLocation, f)\n      return { id: f.id, lat: f.lat, lng: f.lng, distance }\n    })\n    .filter((f) => f.distance <= radiusMiles)\n    .sort((a, b) => a.distance - b.distance)\n    .slice(0, limit)\n}"
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "quiz": [
+    {
+      "q": "Leaderboard ke liye Redis sorted set relational DB se better kyun hai?",
+      "options": [
+        "Redis disk par data rakhta hai",
+        "Sorted set hamesha sorted rehta hai — add/rank O(log N)",
+        "Redis SQL queries support karta hai",
+        "Relational DB mein primary key nahi hoti"
+      ],
+      "answer": 1,
+      "why": "Sorted set ke andar hash map + skip list hoti hai. Rank lookup O(log N); relational DB mein ORDER BY poora table sort karta hai."
+    },
+    {
+      "q": "Sorted set ke andar kaunse do structures hote hain?",
+      "options": [
+        "B-tree + doubly linked list",
+        "Hash map (member to score) + skip list (score order)",
+        "Array + heap",
+        "Bloom filter + trie"
+      ],
+      "answer": 1,
+      "why": "Hash map score lookup deta hai, skip list sorted order aur range/rank queries O(log N) mein."
+    },
+    {
+      "q": "Client ko seedha POST /v1/scores kyun nahi karne dena chahiye?",
+      "options": [
+        "Ye API slow hai",
+        "Proxy se score tamper ho sakta hai — game server hi validate kare",
+        "Redis client code support nahi karta",
+        "HTTPS failure deta hai"
+      ],
+      "answer": 1,
+      "why": "Client-controlled score = cheat. Win ki validity game server validate kare, phir leaderboard service ko update bheje."
+    },
+    {
+      "q": "User ki rank nikaalne ke liye kaunsa Redis command best hai?",
+      "options": ["ZADD", "ZINCRBY", "ZREVRANK", "ZSCORE"],
+      "answer": 2,
+      "why": "ZREVRANK member ki descending-order position O(log N) mein deta hai. ZSCORE sirf score deta hai, rank nahi."
+    },
+    {
+      "q": "Redis Cluster (hash partitioning) mein top K players nikaalne ka main problem kya hai?",
+      "options": [
+        "Writes fail ho jaate hain",
+        "Har shard se data laake merge karna padta hai — scatter-gather, K bada ho to slow",
+        "Sorted set support nahi hota",
+        "Memory double lagti hai"
+      ],
+      "answer": 1,
+      "why": "Hash partitioning mein score order shard ke beech distribute hota hai. Top K ke liye har shard se top K laake merge karna padta hai; K badhne par latency badhti hai."
+    },
+    {
+      "q": "DynamoDB approach mein ek month ka partition hotspot ban jata hai. Fix?",
+      "options": [
+        "Replication factor badhao",
+        "Write sharding — partition key mein user_id % num_partitions append karo",
+        "Sort key hata do",
+        "Global secondary index hata do"
+      ],
+      "answer": 1,
+      "why": "Write sharding se writes multiple partitions mein baant jaate hain. Trade-off: reads ke liye scatter-gather karna padta hai."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a real-time leaderboard for 25M monthly users. Cover API, storage, and the data structure choice.",
+      "answer": "Requirements: top 10, per-user rank, 4 upar-neeche bonus, monthly tournament reset, real-time. Scale: 5M DAU, ~500 QPS score updates (peak 2500), top-10 fetch ~50 QPS. API: POST /v1/scores (game-server only), GET /v1/scores (top 10), GET /v1/scores/{user_id} (rank). Storage: Redis sorted set per month, key like leaderboard_2021_02. Commands: ZINCRBY for score, ZREVRANGE 0 9 WITHSCORES for top 10, ZREVRANK for rank, ZREVRANGE (rank-4) (rank+4) for around-user. Internals: hash map + skip list, O(log N) ops. Storage ~650MB for 25M users (x2 with skip list overhead) — single Redis fine. MySQL supporting tables for user details and score events (recovery source). Redis replica + persistence for durability. Cache top-10 user details."
+    },
+    {
+      "q": "User base grows 10x to 500M DAU. How do you shard the leaderboard, and what breaks?",
+      "answer": "500M DAU par ~65GB aur ~250K QPS — shard zaroori. Range partitioning preferred: score ranges par shards ([0-499], [500-999]...). Mapping user_id to shard MySQL ya cache mein. Top 10: sirf highest-score shard query karo. Global rank: uske shard ke andar rank + saare higher shards ke total counts (INFO keyspace se O(1) count). Hash partitioning (Redis Cluster) mein top 10 ke liye har shard se top 10 laake merge karna padta hai (scatter-gather), K badhne par latency badhti hai, aur rank nikaalna mushkil — isliye range better. Trade-offs: range mein skew possible agar scores handle uneven hon; rebalancing shards requires userid-to-range mapping update."
+    },
+    {
+      "q": "How would you handle ties, and how would you reconstruct the leaderboard after a Redis outage?",
+      "answer": "Ties: same score par rank same. Agar deterministic order chahiye to last-played timestamp ko secondary key banao — score desc, timestamp asc. Sorted set mein score encode kar sakte hain (score * 10^6 - timestamp) taaki composite key ho jaye. Recovery: MySQL mein har score event (user_id, points, match_id, timestamp) store karo — ye source of truth hai. Redis crash par script chala ke event history se ZINCRBY replay karo. Isliye write path mein event persist karna zaroori; agar event loss ho sakta hai to leaderboard recover nahi hoga. Backup: periodic RDB snapshot bhi."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "qps-math",
+      "text": "5M DAU, din mein 10 matches each. (a) peak score-update QPS estimate karo agar traffic 5x uneven hai. (b) top-10 fetch QPS agar user din mein top-10 ek baar dekhe. (c) 25M users ka storage estimate karo agar entry 26 bytes hai.",
+      "hint": "5M / 86,400 = ~58 users/sec average. Peak = 5x (uneven). Storage: 25M x 26B."
+    },
+    {
+      "id": "command-drill",
+      "text": "Har kaam ke liye Redis command likho: (a) user ne 1 point jeeta, (b) top 10 with scores, (c) user ki rank, (d) user ke 4 upar-neeche wale.",
+      "hint": "ZINCRBY, ZREVRANGE, ZREVRANK."
+    },
+    {
+      "id": "skip-list-trace",
+      "text": "Skip list mein values [1,3,5,7,9,11] hain, max level 3. Value 7 search karte waqt har level par kitne nodes traverse honge? Base list se compare karo.",
+      "hint": "Level 3 se shuru: har level par agla node tab tak jao jab tak value 7 se kam ho."
+    },
+    {
+      "id": "shard-tradeoff",
+      "text": "Range partitioning vs hash partitioning ke liye compare: top-10 latency, rank calculation, write balance. Har cell mein ek-do shabd likho.",
+      "hint": "Range: top-10 easy, rank easy, writes skewed. Hash: top-10 scatter-gather, rank mushkil, writes balanced."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "leaderboard",
+      "title": "Leaderboard with ranks",
+      "brief": "`Leaderboard` class banao. `addScore(userId, points)` — user nahi hai to 0 se shuru karke points jodo (score accumulate hota hai). `top(n)` — score descending top-n `[{ userId, score, rank }]`, rank 1 se. `rankOf(userId)` — 1-based rank ya `null`. Same score par rank same hona chahiye (dense rank).",
+      "starterCode": "class Leaderboard {\n  constructor() {\n    this.scores = new Map()\n  }\n\n  addScore(userId, points) {\n    // TODO: accumulate\n  }\n\n  top(n = 10) {\n    // TODO: sort by score desc, assign dense ranks\n    return []\n  }\n\n  rankOf(userId) {\n    // TODO: dense rank ya null\n    return null\n  }\n}",
+      "tests": [
+        "const lb = new Leaderboard()\nlb.addScore('a', 10)\nassert.equal(lb.top(1)[0].score, 10, 'score store ho')",
+        "const lb = new Leaderboard()\nlb.addScore('a', 10)\nlb.addScore('a', 5)\nassert.equal(lb.top(1)[0].score, 15, 'scores add hote hain')",
+        "const lb = new Leaderboard()\nlb.addScore('a', 10)\nlb.addScore('b', 20)\nassert.equal(lb.top(2)[0].userId, 'b', 'highest score first')",
+        "const lb = new Leaderboard()\nlb.addScore('a', 10)\nlb.addScore('b', 20)\nlb.addScore('c', 5)\nassert.equal(lb.rankOf('c'), 3, 'lowest score rank 3')",
+        "const lb = new Leaderboard()\nlb.addScore('a', 10)\nlb.addScore('b', 10)\nassert.equal(lb.rankOf('b'), 1, 'same score same dense rank')",
+        "const lb = new Leaderboard()\nassert.equal(lb.rankOf('ghost'), null, 'unknown user par null')"
+      ],
+      "solution": "class Leaderboard {\n  constructor() {\n    this.scores = new Map()\n  }\n\n  addScore(userId, points) {\n    this.scores.set(userId, (this.scores.get(userId) ?? 0) + points)\n  }\n\n  ranked() {\n    const entries = [...this.scores.entries()].sort((a, b) => b[1] - a[1])\n    let rank = 0\n    let prev = null\n    return entries.map(([userId, score]) => {\n      if (score !== prev) {\n        rank++\n        prev = score\n      }\n      return { userId, score, rank }\n    })\n  }\n\n  top(n = 10) {\n    return this.ranked().slice(0, n)\n  }\n\n  rankOf(userId) {\n    const row = this.ranked().find((r) => r.userId === userId)\n    return row ? row.rank : null\n  }\n}"
+    },
+    {
+      "id": "around-user",
+      "title": "Players around a user",
+      "brief": "`around(rows, userId, k)` banao jahan `rows` already ranked hai (`[{userId, score, rank}]`). User ke `k` upar aur `k` neeche wale players return karo (user bhī included). Bahut top/bottom par ho to clamp karo. User list mein nahi to `[]`.",
+      "starterCode": "function around(rows, userId, k = 4) {\n  // TODO: index dhoondo, clamp, slice\n  return []\n}",
+      "tests": [
+        "const rows = [1,2,3,4,5,6,7,8,9].map((n) => ({ userId: 'u' + n, score: n, rank: n }))\nconst out = around(rows, 'u5', 2)\nassert.equal(out.map((r) => r.userId).join(','), 'u3,u4,u5,u6,u7', '2 upar 2 neeche')",
+        "const rows = [1,2,3].map((n) => ({ userId: 'u' + n, score: n, rank: n }))\nassert.equal(around(rows, 'u1', 4).length, 3, 'top par clamp ho')",
+        "const rows = [1,2,3].map((n) => ({ userId: 'u' + n, score: n, rank: n }))\nassert.equal(around(rows, 'u3', 4).length, 3, 'bottom par clamp ho')",
+        "const rows = [{ userId: 'a', score: 1, rank: 1 }]\nassert.equal(around(rows, 'nobody', 2).length, 0, 'unknown user empty')",
+        "const rows = [1,2,3,4,5].map((n) => ({ userId: 'u' + n, score: n, rank: n }))\nassert.equal(around(rows, 'u3', 0)[0].userId, 'u3', 'k=0 sirf user khud')"
+      ],
+      "solution": "function around(rows, userId, k = 4) {\n  const idx = rows.findIndex((r) => r.userId === userId)\n  if (idx === -1) return []\n  const start = Math.max(0, idx - k)\n  const end = Math.min(rows.length, idx + k + 1)\n  return rows.slice(start, end)\n}"
+    }
+  ]
+}

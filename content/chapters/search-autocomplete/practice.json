@@ -1,0 +1,126 @@
+{
+  "quiz": [
+    {
+      "q": "Autocomplete ke liye kaunsa data structure use hota hai aur kyun?",
+      "options": [
+        "Hash map — O(1) lookup milta hai",
+        "Trie (prefix tree) — common prefix share hota hai aur subtree se top-k nikalna natural hai",
+        "Linked list — order maintain rehta hai",
+        "Binary heap — sorting fast ho jaati hai"
+      ],
+      "answer": 1,
+      "why": "Trie mein prefix hierarchical store hota hai (compact) aur har node par frequency rakh kar subtree traverse = top-k suggestions; hash map prefix structure nahi deta."
+    },
+    {
+      "q": "Har user query par trie ko real-time update kyun nahi kiya jaata?",
+      "options": [
+        "Trie update karna data structure mein possible hi nahi",
+        "Users billions queries per day type karte hain, aur top suggestions itni jaldi badalte nahi — weekly batch rebuild kaafi hai",
+        "Frequency table banana bahut slow hai",
+        "Trie sirf read-only storage hai"
+      ],
+      "answer": 1,
+      "why": "Scale + staleness dono: billions queries par per-query update infeasible hai, aur popularity weekly granularity par hi kaafi — isliye logs → aggregators → weekly trie rebuild."
+    },
+    {
+      "q": "Prefix 'tw' par top-k suggestions nikalne ke sahi 3 steps kaun se hain?",
+      "options": [
+        "Hash lookup → sort → slice",
+        "Prefix node find → subtree traverse → frequency se sort → top 5 lo",
+        "Poora trie traverse → reverse → top 5",
+        "Pehle alphabetically sort, phir frequency filter"
+      ],
+      "answer": 1,
+      "why": "Prefix node par jao, wahan se subtree mein saare valid queries collect, frequency descending sort, top 5 — yahi lesson ka exact procedure hai."
+    },
+    {
+      "q": "< 100 ms response ke liye sabse important optimization kya hai?",
+      "options": [
+        "Har node par uske top-k suggestions precompute karke cache karna",
+        "Poora trie har request par traverse karke sort karna",
+        "Suggestions ko DB mein rakhna",
+        "Prefix length unlimited rakhna"
+      ],
+      "answer": 0,
+      "why": "Node par cached top-k se read path par traversal/sort hi nahi bachta — 48k peak QPS par yahi latency giraata hai; prefix cap (50) aur browser cache bhi saath mein."
+    },
+    {
+      "q": "Trie kis interval se rebuild hota hai aur kahan se data aata hai?",
+      "options": [
+        "Har keystroke par, client se",
+        "Weekly — analytics logs → aggregators → workers naya trie build karke storage mein",
+        "Monthly, manual DB dump se",
+        "Sirf tab jab koi harmful query aaye"
+      ],
+      "answer": 1,
+      "why": "Real-time update practical nahi (billions/day); aggregators logs se frequency table banate hain (real-time product chhote interval mein) aur workers weekly naya trie storage mein daalte hain."
+    },
+    {
+      "q": "Trie nodes ko scale karne ke liye sharding key kya honi chahiye?",
+      "options": [
+        "User ID — har user ka apna trie",
+        "Prefix range (a-m, n-z, chhote ranges aa-ag) — kyunki access prefix se shuru hota hai",
+        "Timestamp — purane queries alag server par",
+        "Query frequency — popular wale ek server par"
+      ],
+      "answer": 1,
+      "why": "Autocomplete ka poora access prefix par based hai, isliye prefix range sharding natural hai; shard map manager request ko sahi server route karta hai."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a search autocomplete system for 10M DAU with peak QPS of 48,000 and < 100 ms response time.",
+      "answer": "Do services: **Data Gathering** — analytics logs (append-only, non-indexed) se aggregators frequency table banate hain (weekly, real-time product ke liye chhote interval mein), workers weekly naya **trie** rebuild karke storage mein daalte hain. **Query Service** — user ka prefix trie par lookup, prefix node se subtree → frequency sort → top 5. < 100 ms ke liye: **har node par top-k cached** (read path par sort nahi), prefix length cap 50, AJAX, browser caching. Storage: distributed **trie cache** (memory, fast reads) + trie DB (MongoDB snapshot ya KV: prefix → node). Scale: sharding by prefix ranges (`a-m`, `n-z`, phir `aa-ag`) + shard map manager. Numbers: 10M DAU, 48k peak QPS, 0.4 GB/day growth, high availability (failure par bhi downtime nahi)."
+    },
+    {
+      "q": "Explain the data gathering pipeline — raw query log se lekar serving trie tak.",
+      "answer": "Step 1: har user search ko **analytics logs** mein raw append karo — logs append-only aur non-indexed hain (likhna sasta, hot path slow nahi hota). Step 2: **aggregators** in logs ko frequency table mein aggregate karte hain — Twitter jaise real-time product chhote interval mein, baaki ke liye **weekly** kaafi. Step 3: asynchronous **workers** frequency table se naya trie build karte hain. Step 4: trie **persistent storage** mein: (a) **trie cache** — distributed in-memory for fast reads, (b) **trie DB** — MongoDB mein serialized snapshot, ya KV store jahan har prefix = key aur node data = value. Step 5: weekly rebuild purane trie ko replace kar deta hai — isliye real-time update ki zarurat nahi padti."
+    },
+    {
+      "q": "How would you handle harmful or unwanted suggestions in autocomplete?",
+      "answer": "Serving path ke beech ek **filter layer** rakho — jo suggestions unwanted rules (hate speech, policy violations) se match karein wo return hone se pehle hi filter ho jati hain. Filter layer ka fayda: rules alag-alag rakh sakte ho aur badal sakte ho bina trie badle. Physical deletion alag chalti hai — unwanted suggestions DB se **asynchronously** delete hoti hain, taaki delete job serving path block na kare. Saath mein trie ki weekly rebuild bhi us hafte ki frequency table se clean suggestions banayegi. Interview mein point: *filter = serving-time safety, async delete = storage cleanup — dono alag cheezein.*"
+    },
+    {
+      "q": "How would you support trending queries and multi-language autocomplete?",
+      "answer": "**Trending:** weekly rebuild real-time events (match, breaking news) ko miss kar dega — isliye trie nodes ko dynamically update karo ya recent queries ko zyada weight do (frequency mein time-decay). Trade-off: dynamic updates complexity badhate hain, default weekly pipeline rehti hai. **Multi-language:** pehle requirement se widen karo — sirf lowercase English ke liye character set chhota tha, **Unicode** se scripts support aate hain; distribution ke liye country/region ke hisaab se **alag-alag tries** (ek trie per region) — sharding bhi usi axis par ho jati hai, aur regional traffic alag server par chala jata hai."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "trie-trace",
+      "text": "Frequency table: two=100k, twitter=90k, twitch=80k, twice=30k, tweet=20k, twist=10k. User ne 'tw' type kiya. Trie trace karke top 5 suggestions likho (frequency descending), aur batao 'twist' 6th rank par kyun hai.",
+      "hint": "Prefix node 'tw' se subtree nikalo, phir sort — 6 nahi, top 5 hi chahiye."
+    },
+    {
+      "id": "weekly-pipeline-math",
+      "text": "Query data roz **0.4 GB** badhta hai. Calculate: (a) 1 hafte ka raw log size, (b) agar aggregator weekly run ho to wo ek run mein kitna data process karega, (c) real-time product (jaise Twitter) ke liye 1 din ka size — aur kyun unhe chhote interval chahiye.",
+      "hint": "0.4 × 7 = ? — aur interval chhota = freshness zyada, runs zyada."
+    },
+    {
+      "id": "shard-plan",
+      "text": "26 letters (a–z) ko 4 servers par baanto prefix-range sharding se. Agar 's' aur 't' wale prefixes bahut heavy hain (twitter, twitch, tiktok...) to plan kaise adjust karoge? Shard map manager kya store karega?",
+      "hint": "Lesson kehta hai uneven distribution ho to range chhoti karo — aa-ag jaise."
+    },
+    {
+      "id": "node-cache-saving",
+      "text": "Ek prefix 't' ke liye subtree mein 5,000 queries hain. (a) Bina node cache: har keystroke par kya hota hai (traverse + sort cost), (b) Node cache ke saath read path mein kya bachta hai, (c) Prefix length limit 50 kaise help karti hai.",
+      "hint": "Read path: prefix node tak jao, node ka cached top-k slice karo."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "autocomplete-trie",
+      "title": "Autocomplete Trie — prefix se top-k",
+      "brief": "`class Autocomplete` banao: `constructor(entries)` — `entries` = `[{ query, freq }]` list. `suggest(prefix, k = 5)` — un queries return karo jo `prefix` se **shuru** hoti hain, **freq descending** mein, max `k` tak. Tie (same freq) par **alphabetical** ascending. Prefix match na ho to `[]`. Pure JS, koi import nahi.",
+      "starterCode": "class Autocomplete {\n  constructor(entries) {\n    // TODO: trie build karo — har node par children + query khatam hone par freq\n  }\n\n  suggest(prefix, k = 5) {\n    // TODO: 1) prefix node tak jao (na mile to [])\n    // TODO: 2) subtree ki saari queries collect karo\n    // TODO: 3) freq desc, tie par alphabetical, top k\n    return []\n  }\n}",
+      "tests": [
+        "const ac = new Autocomplete([\n  { query: 'twitter', freq: 90000 },\n  { query: 'twitch', freq: 80000 },\n  { query: 'twice', freq: 30000 },\n  { query: 'tweet', freq: 20000 },\n  { query: 'two', freq: 100000 }\n])\nassert.equal(ac.suggest('tw', 5).join(','), 'two,twitter,twitch,twice,tweet', 'frequency se descending top 5')",
+        "const ac = new Autocomplete([{ query: 'cat', freq: 5 }, { query: 'car', freq: 8 }])\nassert.equal(ac.suggest('ca', 5).join(','), 'car,cat', 'poori query return hoti hai, suffix nahi')\nassert.equal(ac.suggest('dog', 5).length, 0, 'prefix na mile to empty array')",
+        "const ac = new Autocomplete([{ query: 'aa', freq: 3 }, { query: 'ab', freq: 2 }, { query: 'ac', freq: 1 }])\nassert.equal(ac.suggest('a', 2).join(','), 'aa,ab', 'k = 2 par sirf 2 results')",
+        "const ac = new Autocomplete([{ query: 'bx', freq: 5 }, { query: 'bz', freq: 5 }])\nassert.equal(ac.suggest('b', 5).join(','), 'bx,bz', 'equal frequency par alphabetical order')",
+        "const ac = new Autocomplete([{ query: 'hello', freq: 10 }, { query: 'help', freq: 20 }])\nassert.equal(ac.suggest('hel', 5).join(','), 'help,hello', 'partial prefix match bhi chalta hai')"
+      ],
+      "solution": "class Autocomplete {\n  constructor(entries) {\n    this.root = { children: {}, freq: 0, word: null }\n    for (const e of entries) this.#insert(e.query, e.freq)\n  }\n\n  #insert(word, freq) {\n    let node = this.root\n    for (const ch of word) {\n      if (!node.children[ch]) node.children[ch] = { children: {}, freq: 0, word: null }\n      node = node.children[ch]\n    }\n    node.freq = freq\n    node.word = word // query yahan khatam hoti hai\n  }\n\n  suggest(prefix, k = 5) {\n    let node = this.root\n    for (const ch of prefix) {\n      node = node.children[ch]\n      if (!node) return [] // prefix hi nahi mila\n    }\n    // subtree traverse — saari valid queries collect\n    const out = []\n    const walk = (n) => {\n      if (n.word !== null) out.push({ word: n.word, freq: n.freq })\n      for (const ch of Object.keys(n.children)) walk(n.children[ch])\n    }\n    walk(node)\n    // freq descending; tie par alphabetical (deterministic)\n    out.sort((a, b) => b.freq - a.freq || (a.word < b.word ? -1 : 1))\n    return out.slice(0, k).map((x) => x.word)\n  }\n}"
+    }
+  ]
+}

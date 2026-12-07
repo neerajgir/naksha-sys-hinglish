@@ -1,0 +1,28 @@
+{
+  "snippets": [
+    {
+      "id": "modulo-rehashing",
+      "title": "Purana tareeka — hash % N aur uska dard",
+      "note": "N change hote hi lagbhag 80% keys shift ho jaati hain — yahi problem consistent hashing solve karti hai.",
+      "code": "function hashString(str) {\n  let h = 5381  // djb2-style chhota hash — demo ke liye\n  for (let i = 0; i < str.length; i++) {\n    h = ((h << 5) + h + str.charCodeAt(i)) >>> 0\n  }\n  return h >>> 0\n}\n\nfunction serverFor(key, serverCount) {\n  return hashString(key) % serverCount  // traditional mapping\n}\n\n// Check karo: 4 servers → 5 servers hone par kitni keys hil gayi\nconst keys = Array.from({ length: 100 }, (_, i) => 'key-' + i)\nconst moved = keys.filter(k => serverFor(k, 4) !== serverFor(k, 5)).length\n// moved ≈ 80 — 80% cache miss + naye server par overload. Yahi rehashing problem hai.\n"
+    },
+    {
+      "id": "hash-ring-basic",
+      "title": "Hash Ring — sorted positions + clockwise lookup",
+      "note": "Ring par servers baithte hain, aur key ko clockwise chal kar pehle server tak pahunchana hota hai.",
+      "code": "function hashString(str) {\n  let h = 5381  // djb2-style chhota hash — demo ke liye\n  for (let i = 0; i < str.length; i++) {\n    h = ((h << 5) + h + str.charCodeAt(i)) >>> 0\n  }\n  return h >>> 0\n}\n\nclass HashRing {\n  constructor() {\n    this.ring = []   // [{ pos, server }] — pos ke hisaab se sorted\n  }\n\n  addServer(server) {\n    const pos = hashString(server)   // server IP/naam ka hash\n    let i = 0\n    while (i < this.ring.length && this.ring[i].pos < pos) i++  // sorted jagah ghusao\n    this.ring.splice(i, 0, { pos, server })\n  }\n\n  removeServer(server) {\n    this.ring = this.ring.filter(e => e.server !== server)\n  }\n\n  getServer(key) {\n    if (this.ring.length === 0) return null\n    const h = hashString(key)\n    for (const e of this.ring) {\n      if (e.pos >= h) return e.server   // clockwise: pehla server jo mila wahi\n    }\n    return this.ring[0].server          // wrap-around — ring ke shuru par\n  }\n}\n\nconst ring = new HashRing()\nring.addServer('s1'); ring.addServer('s2'); ring.addServer('s3')\nring.getServer('user:42')  // jo server us range par baitha hai\n"
+    },
+    {
+      "id": "virtual-node-ring",
+      "title": "Virtual Nodes — har server ki multiple positions",
+      "note": "Har server ko ring par 100 jagah bikhro — standard deviation girti hai, distribution barabar ho jaati hai.",
+      "code": "function hashString(str) {\n  let h = 5381  // djb2-style chhota hash — demo ke liye\n  for (let i = 0; i < str.length; i++) {\n    h = ((h << 5) + h + str.charCodeAt(i)) >>> 0\n  }\n  return h >>> 0\n}\n\nclass VirtualNodeRing {\n  constructor(replicas = 100) {\n    this.replicas = replicas\n    this.ring = []          // [{ pos, server }] sorted\n    this.servers = new Set()\n  }\n\n  addServer(server) {\n    if (this.servers.has(server)) return\n    this.servers.add(server)\n    // har server ki `replicas` virtual nodes — uski presence poore ring par phail jaati hai\n    for (let i = 0; i < this.replicas; i++) {\n      const pos = hashString(`${server}#${i}`)\n      let lo = 0, hi = this.ring.length\n      while (lo < hi) {\n        const mid = (lo + hi) >> 1\n        if (this.ring[mid].pos < pos) lo = mid + 1\n        else hi = mid\n      }\n      this.ring.splice(lo, 0, { pos, server })\n    }\n  }\n\n  removeServer(server) {\n    if (!this.servers.has(server)) return\n    this.servers.delete(server)\n    this.ring = this.ring.filter(e => e.server !== server)  // sirf uski entries gayi\n  }\n\n  getServer(key) {\n    if (this.ring.length === 0) return null\n    const h = hashString(key)\n    let lo = 0, hi = this.ring.length\n    while (lo < hi) {\n      const mid = (lo + hi) >> 1\n      if (this.ring[mid].pos < h) lo = mid + 1\n      else hi = mid\n    }\n    if (lo === this.ring.length) lo = 0   // ring ke end par = shuru par wrap\n    return this.ring[lo].server\n  }\n}\n\nconst ring = new VirtualNodeRing(100)  // 3 servers = 300 virtual positions\n;['s1', 's2', 's3'].forEach(s => ring.addServer(s))\n"
+    },
+    {
+      "id": "distribution-demo",
+      "title": "Distribution check — 1 node vs 100 virtual nodes",
+      "note": "200 keys par dekho: 1 position/server wale ring mein ek server 150 keys le sakta hai, 100 virtual nodes par sabke paas lagbhag barabar.",
+      "code": "// Note: ye snippet pehle wale snippets (hashString, HashRing, VirtualNodeRing) par banta hai\nfunction countKeys(ring, keys) {\n  const counts = {}\n  for (const k of keys) {\n    const s = ring.getServer(k)\n    counts[s] = (counts[s] || 0) + 1\n  }\n  return counts\n}\n\nconst keys = Array.from({ length: 1000 }, (_, i) => 'user:' + i)\n\nconst basic = new HashRing()                 // har server sirf 1 position par\n;['s1', 's2', 's3'].forEach(s => basic.addServer(s))\ncountKeys(basic, keys)\n// imbalance: kisi server ke paas bahut zyada, kuch ko bahut kam — uneven partition wala problem\n\nconst balanced = new VirtualNodeRing(100)     // har server 100 positions par\n;['s1', 's2', 's3'].forEach(s => balanced.addServer(s))\ncountKeys(balanced, keys)\n// ≈ 333 / 333 / 334 — standard deviation chhoti, distribution barabar\n"
+    }
+  ]
+}

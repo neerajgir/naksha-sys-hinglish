@@ -1,0 +1,133 @@
+{
+  "quiz": [
+    {
+      "q": "Files ko 4 MB blocks mein todne ka main fayda kya hai?",
+      "options": [
+        "Block size badhane se file automatically compress ho jaati hai",
+        "Parallel/partial upload + retry aur hash-based dedup dono milte hain",
+        "Metadata database ki zaroorat khatam ho jaati hai",
+        "User ko file download karte waqt blocks khud join karne padte hain"
+      ],
+      "answer": 1,
+      "why": "Blocks ke saath ek block fail ho toh sirf wahi retry, dedup block hash par hoti hai, aur reconstruction sirf order se judna hai — metadata phir bhi chahiye (block table)."
+    },
+    {
+      "q": "10 GB ki file kitne 4 MB blocks mein tootegi?",
+      "options": ["256", "1,024", "2,560", "10,240"],
+      "answer": 2,
+      "why": "10 GB = 10,240 MB, 10,240 ÷ 4 = 2,560 blocks — aur average 500 KB file toh sirf 1 block mein fit ho jaati hai."
+    },
+    {
+      "q": "Delta sync ka core idea kya hai?",
+      "options": [
+        "Poora file har baar bhejo, client khud compare kare",
+        "Sirf modified blocks transfer karo, baaki same rehne do",
+        "File ko server par hi edit karne do, sync ki zaroorat nahi",
+        "Har block ko alag-alag connection se bhejo"
+      ],
+      "answer": 1,
+      "why": "2,560 blocks mein agar sirf 3 badle hain toh 12 MB transfer hote hain, 10 GB nahi — yahi bandwidth efficiency hai jo lesson emphasize karta hai."
+    },
+    {
+      "q": "Do users ne ek hi file ek saath edit ki — system kya karega?",
+      "options": [
+        "Doosri write ko silently delete kar de",
+        "Pehle process hui write jeet jaati hai, doosre ko conflict + dono copies milti hain (merge/override ka choice)",
+        "Dono writes ko merge karke ek nayi file bana de bina bataye",
+        "Connection tod ke dono users ko disconnect kar de"
+      ],
+      "answer": 1,
+      "why": "Lesson ka rule: first processed version wins; system dono copies (local + server) dikhata hai taaki user khud merge ya override choose kare — data silently kabhi drop nahi hota."
+    },
+    {
+      "q": "Upload flow mein file ka status DB mein 'pending' se kab 'uploaded' banta hai?",
+      "options": [
+        "Client khud ek PUT request bhejkar",
+        "S3 ke callback ke baad, jisme poora block set storage mein pahunch chuka ho",
+        "Transcoding complete hote hi",
+        "Friend ne file download kar li tab"
+      ],
+      "answer": 1,
+      "why": "Client metadata 'pending' ke saath bhejta hai; cloud storage (S3) callback aata hai toh status 'uploaded' hota hai, phir notification service users ko notify karti hai."
+    },
+    {
+      "q": "Client offline tha aur us beech file change ho gayi — wapas aane par update kaise milegi?",
+      "options": [
+        "Kabhi nahi — offline wala data hamesha purana rehta hai",
+        "Changes offline backup queue/cache mein save hain; client online aate hi pull kar leta hai",
+        "Server block kar dega taaki client online ho jaaye",
+        "User ko manually file dobara download karni padegi"
+      ],
+      "answer": 1,
+      "why": "Online clients ko notification service (long polling) inform karti hai; offline clients ke liye change cache mein rehti hai aur wapas aane par wo latest state pull kar lete hain."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design the end-to-end upload flow for a 10 GB file in Google Drive. Include chunking, metadata and completion.",
+      "answer": "Step 1: client file ko fixed 4 MB blocks mein kaat-ta hai (10,240 ÷ 4 = 2,560 blocks) — har block ka hash banta hai. Step 2: blocks compress + encrypt karke block servers ke through S3 mein jaate hain; large file ke liye resumable upload — pehle resumable URL lo, chunks mein bhejo, connection toote toh wahi offset se resume. Step 3: client metadata API server par bhejta hai, DB mein status 'pending'. Step 4: S3 callback aata hai → status 'uploaded' → notification service relevant users ko inform karti hai. Blob aur metadata ke dono streams parallel chalte hain, isliye upload fast rehta hai."
+    },
+    {
+      "q": "How does block-level de-duplication work in Drive, and when does it actually save storage?",
+      "answer": "Har block ka content hash banta hai; account ke andar agar kisi doosre block ka same hash pehle se hai toh naya data store nahi hota — sirf reference/count badhta hai. Ye tab pay off karta hai jab content repeat ho: same file dobara upload, file ka ek revision jisme 90% blocks same hain, ya ek hi document ke copies. Chhote 500 KB files mein dedup kam bachata hai (1 block hi hai), par 10 GB files ke revisions mein savings bahut badi hain. Hash collision ke liye production mein SHA-256 jaisa strong hash use karte hain, aur dedup account level par rakhte hain — cross-user dedup privacy risk hai."
+    },
+    {
+      "q": "Two users edit the same file simultaneously. Walk through detection, resolution and user experience.",
+      "answer": "Detection: dono writes metadata DB par aati hain; jo write pehle process hoti hai wo winner ban jaati hai, doosri conflict flag karti hai. Resolution ka rule silent overwrite nahi — system doosre user ko dikhata hai: uski local copy aur server ki latest copy. UX: user ko dono options milte hain — merge (dono content jodo) ya override (apni wali rakh do), dono choices DB mein version history ke saath save hoti hain. Agar user offline tha toh wo conflict tab dikhega jab wo wapas aake pull kare. Design principle: conflict data loss nahi, ek expected state hai — isliye versioning strategy (limited revisions, recent priority) bhi saath chalti hai."
+    },
+    {
+      "q": "How do you keep sync fast and bandwidth-efficient for large files over a flaky connection?",
+      "answer": "Teen layers: (1) block-level splitting — 4 MB blocks ke saath partial upload possible hain, failed block hi dobara jaata hai, resumable upload se offset preserve rehta hai. (2) Delta sync — client aur server manifests ke block hashes compare karta hai, sirf changed/added blocks transfer hote hain (2,560 mein 3 badle = 12 MB). (3) Compression + encryption block server par, file-type ke hisaab se. Reliability ke liye metadata 'pending' state rakhti hai taaki partial upload dikhe, aur notification service + offline backup queue ensure karti hai koi change miss na ho. Trade-off: hash comparison ke liye manifest chhoti honi chahiye, isliye versioning cap zaroori hai."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "drive-storage-math",
+      "text": "Lesson ke numbers se calculate karo: (a) 10M DAU × 2 files/day × 500 KB = kitni nayi storage per day? (b) 10 GB file kitne 4 MB blocks? (c) Agar ek user 100 MB ki file 5 baar version kare toh bina dedup kitna store hoga, aur agar 90% blocks same hain toh dedup ke baad approximately kitna?",
+      "hint": "(a) 10M × 1 MB, (b) 10240/4, (c) bina dedup 500 MB — dedup mein sirf changed blocks add hote hain."
+    },
+    {
+      "id": "upload-flow-steps",
+      "text": "Upload flow apne words mein 4 steps likho, aur highlight karo kaunsa step DB ka status 'pending' se 'uploaded' karta hai. Saath mein batao do kaam (blob path vs metadata path) parallel kyun hain.",
+      "hint": "S3 ka callback wala step — jaise YouTube ka completion queue tha, wahi yahan."
+    },
+    {
+      "id": "metadata-schema",
+      "text": "Lesson ki 4 tables (User, File, Block, File Version) ke liye har table ke 3-4 key columns likho. Batao File aur Block ka kya relation hai, aur revision history kis table mein rehti hai.",
+      "hint": "File table mein path/size/status, block table mein hash + order, version table mein revision snapshots."
+    },
+    {
+      "id": "failure-mapping",
+      "text": "Lesson ki 5 failures ko unke solutions se map karo (arrow format): load balancer fail, block server fail, metadata DB fail, cloud storage fail, notification service fail. Har ke liye 1 line reason — kyun ye solution sahi hai.",
+      "hint": "Secondary LB, task reassignment, slave→master promotion, cross-region replication, reconnect."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "file-block-chunker",
+      "title": "File Block Chunker",
+      "brief": "`chunkFile(content, blockSize)` likho — `content` ek string hai, `blockSize` characters per block. Return array of blocks: `{ index, hash, size, data }` (index 0 se ascending, last block chhota ho sakta hai). `hashStr(s)` helper already diya gaya hai — use kar lo (production mein SHA-256 hota hai). Reconstruction ka rule: blocks ko index order mein join karna.",
+      "starterCode": "function hashStr(s) {\n  let h = 5381\n  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0\n  return h.toString(16).padStart(8, '0')\n}\n\nfunction chunkFile(content, blockSize) {\n  // TODO: content ko blockSize chunks mein todo\n  // TODO: har chunk ka { index, hash, size, data } banao\n  return []\n}",
+      "tests": [
+        "const r = chunkFile('abcdefgh', 3)\nassert.equal(r.length, 3, '8 chars / 3 = ceil(3) blocks')\nassert.equal(r.map(b => b.data).join(''), 'abcdefgh', 'blocks join karne se original wapas mile')",
+        "const r = chunkFile('abcdefgh', 3)\nassert.equal(r[0].size, 3, 'pehla block poora 3 chars')\nassert.equal(r[2].data, 'gh', 'last block chhota hota hai (8 = 3+3+2)')",
+        "const r = chunkFile('abcdefgh', 3)\nassert.equal(JSON.stringify(r.map(b => b.index)), JSON.stringify([0,1,2]), 'index 0 se ascending order mein')\nassert.equal(r[1].hash, hashStr('def'), 'hash diye gaye helper se match karna chahiye')",
+        "const r = chunkFile('abcabc', 3)\nassert.equal(r[0].hash, r[1].hash, 'same content = same hash — dedup isi se milta hai')\nassert.equal(chunkFile('', 4).length, 0, 'empty content = koi block nahi')"
+      ],
+      "solution": "function hashStr(s) {\n  let h = 5381\n  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0\n  return h.toString(16).padStart(8, '0')\n}\n\nfunction chunkFile(content, blockSize) {\n  const blocks = []\n  let index = 0\n  for (let i = 0; i < content.length; i += blockSize, index++) {\n    const data = content.slice(i, i + blockSize)\n    blocks.push({ index, hash: hashStr(data), size: data.length, data })\n  }\n  return blocks\n}"
+    },
+    {
+      "id": "delta-sync",
+      "title": "Delta Sync — changed blocks nikaalo",
+      "brief": "`deltaSync(local, remote)` likho — dono arrays block hashes hain (order = file order). Return `{ changed, added, removed, unchanged, transferCount }`: `changed` = wo indices jahan dono arrays mein hash exist karta hai par alag hai; `added` = local ke extra indices (remote ke paas kuch nahi); `removed` = remote ke extra indices; `unchanged` = dono ke equal index pairs ka count; `transferCount` = changed.length + added.length. Sab arrays ascending order mein.",
+      "starterCode": "function deltaSync(local, remote) {\n  // TODO: index-wise compare karo — hash alag, local extra, remote extra\n  // TODO: unchanged count nikaalo aur transferCount = changed + added\n  return { changed: [], added: [], removed: [], unchanged: 0, transferCount: 0 }\n}",
+      "tests": [
+        "const r = deltaSync(['h1','h2','h3'], ['h1','h2','h3'])\nassert.equal(r.changed.length, 0, 'same file = kuch transfer nahi')\nassert.equal(r.unchanged, 3, 'teenon blocks same')\nassert.equal(r.transferCount, 0, 'transferCount 0')",
+        "const r = deltaSync(['h1','h2','h3'], ['h1','hX','h3'])\nassert.equal(JSON.stringify(r.changed), JSON.stringify([1]), 'sirf index 1 par block badla')\nassert.equal(r.unchanged, 2, 'baaki do blocks same')\nassert.equal(r.transferCount, 1, '1 block transfer = 4 MB, pura file nahi')",
+        "const r = deltaSync(['h1','h2','h3'], ['h1'])\nassert.equal(JSON.stringify(r.added), JSON.stringify([1,2]), 'local ke extra blocks push karne hain')\nassert.equal(r.removed.length, 0, 'remote mein kuch extra nahi')",
+        "const r = deltaSync(['h1'], ['h1','h2','h3'])\nassert.equal(JSON.stringify(r.removed), JSON.stringify([1,2]), 'remote ke extra blocks local mein delete karne hain')\nassert.equal(r.added.length, 0, 'local ke paas extra kuch nahi')"
+      ],
+      "solution": "function deltaSync(local, remote) {\n  const changed = [], added = [], removed = []\n  const maxLen = Math.max(local.length, remote.length)\n  for (let i = 0; i < maxLen; i++) {\n    const l = local[i], r = remote[i]\n    if (l === undefined) removed.push(i)     // remote ka extra block\n    else if (r === undefined) added.push(i)  // local ka extra block\n    else if (l !== r) changed.push(i)       // block badla — sirf yahi transfer\n  }\n  let unchanged = 0\n  for (let i = 0; i < Math.min(local.length, remote.length); i++) {\n    if (local[i] === remote[i]) unchanged++\n  }\n  return { changed, added, removed, unchanged, transferCount: changed.length + added.length }\n}"
+    }
+  ]
+}

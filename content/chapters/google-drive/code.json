@@ -1,0 +1,34 @@
+{
+  "snippets": [
+    {
+      "id": "file-block-chunker",
+      "title": "File → 4 MB blocks + hash",
+      "note": "Lesson wala rule: file ko fixed blocks mein todo, har block ko unique hash do — reconstruction = order se jodna.",
+      "code": "// djb2 hash — production mein SHA-256/MD5, yahan chhota stand-in\nfunction hashStr(s) {\n  let h = 5381\n  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0\n  return h.toString(16).padStart(8, '0')\n}\n\nfunction chunkFile(content, blockSize) {\n  const blocks = []\n  let index = 0\n  for (let i = 0; i < content.length; i += blockSize, index++) {\n    const data = content.slice(i, i + blockSize)\n    blocks.push({ index, hash: hashStr(data), size: data.length, data })\n  }\n  return blocks\n}\n\n// 10 GB file = 10240 MB / 4 MB = 2,560 blocks; avg 500 KB file = 1 block\nconst blocks = chunkFile('abcdefghij', 4)\nblocks.map(b => b.data)   // ['abcd', 'efgh', 'ij'] — last block chhota\n\n// reconstruction: blocks ko index order mein jod do\nfunction reconstruct(blocks) {\n  return blocks.slice().sort((a, b) => a.index - b.index).map(b => b.data).join('')\n}"
+    },
+    {
+      "id": "content-addressed-dedup",
+      "title": "Block-level de-duplication",
+      "note": "Account level par hash se duplicate blocks hata do — same content dobara storage mein kabhi nahi.",
+      "code": "function hashStr(s) {\n  let h = 5381\n  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0\n  return h.toString(16).padStart(8, '0')\n}\n\nclass BlockStore {\n  constructor() {\n    this.blocks = new Map()  // hash -> { data, refCount }\n  }\n\n  put(data) {\n    const h = hashStr(data)\n    const existing = this.blocks.get(h)\n    if (existing) {\n      existing.refCount++          // dedup: storage 0 bytes badha, sirf ref badha\n      return { hash: h, deduped: true }\n    }\n    this.blocks.set(h, { data, refCount: 1 })\n    return { hash: h, deduped: false }\n  }\n\n  get(h) {\n    const b = this.blocks.get(h)\n    return b ? b.data : null\n  }\n\n  stats() {\n    let saved = 0\n    for (const b of this.blocks.values()) saved += (b.refCount - 1) * b.data.length\n    return { uniqueBlocks: this.blocks.size, savedChars: saved }\n  }\n}\n\nconst store = new BlockStore()\nstore.put('report-v1-content')   // { deduped: false }\nstore.put('report-v1-content')   // { deduped: true } — ek aur copy free"
+    },
+    {
+      "id": "delta-sync-diff",
+      "title": "Delta Sync — sirf changed blocks bhejo",
+      "note": "2,560 blocks mein 3 badle = 12 MB ka transfer, 10 GB nahi — yahi bandwidth efficiency hai.",
+      "code": "// local = client ke block hashes, remote = server manifest (order = file order)\nfunction deltaSync(local, remote) {\n  const changed = [], added = [], removed = []\n  const maxLen = Math.max(local.length, remote.length)\n\n  for (let i = 0; i < maxLen; i++) {\n    const l = local[i], r = remote[i]\n    if (l === undefined) removed.push(i)      // remote ka extra block — local delete kare\n    else if (r === undefined) added.push(i)   // local ka extra block — push karo\n    else if (l !== r) changed.push(i)         // block badla — sirf yahi transfer\n  }\n\n  let unchanged = 0\n  for (let i = 0; i < Math.min(local.length, remote.length); i++) {\n    if (local[i] === remote[i]) unchanged++\n  }\n  return { changed, added, removed, unchanged, transferCount: changed.length + added.length }\n}\n\n// 10GB = 2560 blocks, sirf 3 badle → 12 MB ka kaam, 10 GB ka nahi\ndeltaSync(['h1','h2','h3'], ['h1','hX','h3'])\n// { changed: [1], added: [], removed: [], unchanged: 2, transferCount: 1 }"
+    },
+    {
+      "id": "resumable-upload-session",
+      "title": "Resumable upload — session state machine",
+      "note": "URL lo → data bhejo → toot gaya toh wahi offset se resume → S3 callback se pending se uploaded.",
+      "code": "class ResumableUpload {\n  constructor(fileSize) {\n    this.fileSize = fileSize\n    this.offset = 0\n    this.state = 'idle'   // idle -> resumable -> uploading -> interrupted -> uploaded\n  }\n\n  initiate() {\n    // pehla request: server se resumable URL maang lo\n    this.state = 'resumable'\n    return '/files/upload?uploadType=resumable'\n  }\n\n  write(chunkSize) {\n    if (this.state === 'uploaded') return this.offset\n    this.state = 'uploading'\n    this.offset = Math.min(this.fileSize, this.offset + chunkSize)  // kitna bhej diya\n    return this.offset\n  }\n\n  interrupt() {\n    if (this.state !== 'uploaded') this.state = 'interrupted'\n    return this.offset   // wahin se continue hoga\n  }\n\n  resume() {\n    if (this.state === 'interrupted') this.state = 'uploading'  // offset waisa hi hai\n    return this.offset\n  }\n\n  complete() {\n    // S3 ka callback: metadata DB mein status pending -> uploaded\n    if (this.offset >= this.fileSize) this.state = 'uploaded'\n    return this.state\n  }\n}\n\nconst u = new ResumableUpload(1000)\nu.initiate()\nu.write(400)     // 400\nu.interrupt()    // connection toota\nu.resume()       // 400 se hi aage\nu.write(600)     // 1000\nu.complete()     // 'uploaded'"
+    },
+    {
+      "id": "sync-conflict-first-wins",
+      "title": "Sync conflict — first-processed wins",
+      "note": "Jo write pehle process hui wo jeeti; doosre ko dono copies milti hain — merge ya override wo decide kare.",
+      "code": "class SyncFile {\n  constructor() {\n    this.versions = []    // server par apply hui writes (processing order mein)\n    this.conflicts = []\n  }\n\n  write(clientId, content) {\n    if (this.versions.length === 0) {\n      this.versions.push({ clientId, content, version: 1 })\n      return { status: 'applied', version: 1 }\n    }\n    // conflict: system silent overwrite nahi karta — dono copies deta hai\n    const serverCopy = this.versions[this.versions.length - 1]\n    const c = { clientId, local: content, server: serverCopy.content }\n    this.conflicts.push(c)\n    return { status: 'conflict', local: content, server: serverCopy.content }\n  }\n\n  resolve(index, choice) {\n    // user decide karta hai: 'merge' ya 'override'\n    const c = this.conflicts[index]\n    if (choice === 'override') {\n      const v = this.versions.length + 1\n      this.versions.push({ clientId: c.clientId, content: c.local, version: v })\n    }\n    return this.versions[this.versions.length - 1].content\n  }\n}\n\nconst f = new SyncFile()\nf.write('user1', 'draft A')   // applied — user1 pehle process hua\nf.write('user2', 'draft B')    // conflict — user2 ke paas dono copies"
+    }
+  ]
+}

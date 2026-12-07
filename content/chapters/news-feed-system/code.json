@@ -1,0 +1,34 @@
+{
+  "snippets": [
+    {
+      "id": "fanout-on-write",
+      "title": "Fan-out on Write — feed cache banana",
+      "note": "Post likhte hi har friend ke feed mein post ID daal do, cap ke saath — retrieval fast ho jaati hai.",
+      "code": "class FeedCache {\n  constructor(cap = 1000) {\n    this.cap = cap // sirf recent posts rakhne hain\n    this.feeds = new Map() // userId -> [postId, ...] (purane se naye)\n  }\n\n  // Fanout on write: har friend ke feed mein append\n  fanout(postId, userIds) {\n    for (const uid of userIds) {\n      if (!this.feeds.has(uid)) this.feeds.set(uid, [])\n      const list = this.feeds.get(uid)\n      list.push(postId)\n      // cap: sabse purana post nikal jaye — memory controlled\n      while (list.length > this.cap) list.shift()\n    }\n  }\n\n  get(userId) {\n    const list = this.feeds.get(userId)\n    return list ? [...list] : [] // copy return — bahar se mutate na ho\n  }\n}\n\nconst cache = new FeedCache(3)\ncache.fanout('p1', ['a', 'b'])\ncache.fanout('p2', ['a'])\ncache.get('a') // ['p1', 'p2']"
+    },
+    {
+      "id": "fanout-on-read-merge",
+      "title": "Fan-out on Read — read time merge",
+      "note": "User ne feed maangi tab friends ke alag-alag lists ko merge karke reverse chronological banao.",
+      "code": "// Fanout on read: koi precomputation nahi, read par hi merge\nfunction buildFeed(postLists, limit = 10) {\n  // postLists: har friend ki [{ id, ts }] list — merging global karni hai\n  const merged = []\n  const seen = new Set()\n  for (const list of postLists) {\n    for (const p of list) {\n      if (seen.has(p.id)) continue // ek post do dost ke paas ho to ek hi baar\n      seen.add(p.id)\n      merged.push(p)\n    }\n  }\n  merged.sort((a, b) => b.ts - a.ts) // reverse chronological\n  return merged.slice(0, limit).map((p) => p.id)\n}\n\nbuildFeed([\n  [{ id: 'p1', ts: 30 }, { id: 'p2', ts: 10 }],\n  [{ id: 'p3', ts: 20 }]\n], 10)\n// ['p1', 'p3', 'p2']"
+    },
+    {
+      "id": "hybrid-fanout-router",
+      "title": "Hybrid Fanout — celebrity ko pull, baaki ko push",
+      "note": "Normal users par push, high-follower users par pull — celebrity problem ka production solution.",
+      "code": "const CELEBRITY_THRESHOLD = 1000000 // 10L followers = high-connection user\n\n// Decide karo is post ka fanout kaise hoga\nfunction fanoutPlan(authorId, followerCount) {\n  if (followerCount > CELEBRITY_THRESHOLD) {\n    // pull: followers khud read time par dekhenge — 10M writes nahi kar sakte\n    return { mode: 'pull', authorId }\n  }\n  return { mode: 'push', authorId } // normal: write time par feed cache mein daal do\n}\n\nfanoutPlan('u1', 5000)    // { mode: 'push',  authorId: 'u1' } — 5000 writes\nfanoutPlan('celeb', 10000000) // { mode: 'pull', authorId: 'celeb' } — 0 writes"
+    },
+    {
+      "id": "muted-friend-filter",
+      "title": "Settings Filter — muted friends ko chhodna",
+      "note": "Fanout se pehle settings cache check karo — jisne mute kiya hai uske feed mein ye post bhejni hi nahi.",
+      "code": "function friendsToFanout(friendIds, authorId, settingsCache) {\n  // settingsCache: viewerId -> { muted: [authorIds] }\n  return friendIds.filter((fid) => {\n    const prefs = settingsCache[fid]\n    if (!prefs) return true // koi setting nahi = sab chalega\n    return !(prefs.muted || []).includes(authorId) // muted author ko chhod do\n  })\n}\n\nfriendsToFanout(['a', 'b', 'c'], 'authorX', {\n  b: { muted: ['authorX'] }\n})\n// ['a', 'c'] — b ne authorX ko mute kiya tha"
+    },
+    {
+      "id": "hydrate-feed",
+      "title": "Feed Hydration — IDs se poore posts",
+      "note": "Feed cache se sirf post IDs milti hain — details content cache se, miss ho to DB se bharo.",
+      "code": "function hydrateFeed(postIds, contentCache, db) {\n  // contentCache: Map<postId, post>, db: { get(id) }\n  const posts = []\n  for (const id of postIds) {\n    const cached = contentCache.get(id)\n    if (cached) {\n      posts.push(cached) // cache hit — fast path\n    } else {\n      const fromDb = db.get(id) // miss par DB\n      if (fromDb) {\n        contentCache.set(id, fromDb) // agli baar cache se\n        posts.push(fromDb)\n      }\n    }\n  }\n  return posts // news feed service isi ko response bhejti hai\n}\n\nconst cache = new Map([['p1', { id: 'p1', text: 'hello' }]])\nhydrateFeed(['p1', 'p2'], cache, { get: (id) => id === 'p2' ? { id: 'p2', text: 'world' } : null })"
+    }
+  ]
+}

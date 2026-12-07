@@ -1,0 +1,129 @@
+{
+  "quiz": [
+    {
+      "q": "Naive 2D search (latitude/longitude par SQL BETWEEN) kyun slow hai?",
+      "options": [
+        "MySQL 2D queries support hi nahi karta",
+        "Poori table scan hoti hai aur DB index sirf ek dimension accelerate kar sakta hai",
+        "Radius hamesha 5000m se zyada hota hai",
+        "Business owners real-time update nahi karte"
+      ],
+      "answer": 1,
+      "why": "Index 1D hota hai — lat ka index lon ki range help nahi karta; 200M rows scan karni padti hain. Isliye 2D data ko 1D mein badalna padta hai (geospatial index)."
+    },
+    {
+      "q": "Lesson ke radius-mapping table ke hisaab se 500 metre ka search kis geohash length par aata hai?",
+      "options": ["Length 3", "Length 4", "Length 6", "Length 12"],
+      "answer": 2,
+      "why": "500m → geohash length 6; radius badhe toh length chhoti (cell badi) — precision table se hi choose karte hain, guess nahi."
+    },
+    {
+      "q": "Geohash boundary problem ka solution kya hai?",
+      "options": [
+        "Precision hamesha 12 rakh do",
+        "Aapne cell ke saath 8 neighbouring cells bhi search karo (9 cells total)",
+        "Sirf longitude index use karo",
+        "Results ko client par filter karne do"
+      ],
+      "answer": 1,
+      "why": "Do nazdeen points cell ke opposite edges par ho sakte hain — shared prefix 0. 9-cell search dono ko pakad leti hai (lesson ka step 4)."
+    },
+    {
+      "q": "Quadtree kab split hota hai aur kahan rehti hai?",
+      "options": [
+        "Jab node mein 100 se zyada businesses ho — in-memory, server startup par build",
+        "Har 10 second par automatically",
+        "Sirf database mein, disk par",
+        "Jab user radius change kare tab"
+      ],
+      "answer": 0,
+      "why": "Root ko recursively 4 quadrants mein tab tak todo jab tak node mein > 100 businesses na bach jayein; O(n log n) — 200M par kuch minutes, isliye incremental rollout chahiye."
+    },
+    {
+      "q": "Nearby search ke liye cache key kya honi chahiye?",
+      "options": [
+        "Raw lat/long coordinates — sabse precise hai",
+        "User ka ID",
+        "Geohash cell — GPS jitter aur movement ke baad bhi stable",
+        "Timestamp"
+      ],
+      "answer": 2,
+      "why": "Coordinate key mein 37.776720 vs 37.776721 = alag key (GPS noisy + user hilta hai); geohash cell chhoti movement absorb kar leti hai — hit rate behtar."
+    },
+    {
+      "q": "100M DAU × 5 searches/day = approximate kitna search QPS?",
+      "options": ["~50", "~500", "~5,000", "~50,000"],
+      "answer": 2,
+      "why": "(100M × 5) ÷ 86,400 ≈ 5,787 ≈ 5,000 QPS — read-heavy, stateless LBS ke liye kaafi."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a service that returns all restaurants within 5 km of a user's location. Walk me through API, data model and the search algorithm.",
+      "answer": "API: GET /v1/search/nearby?latitude=&longitude=&radius= (default 5000m). Architecture: do split services — LBS (read-heavy, stateless, zero writes) aur Business Service (CRUD + details), load balancer ke peeche, MySQL primary-replica cluster. Search algorithm: naive BETWEEN full scan karta hai — isliye geospatial index. Radius table se geohash length choose (500m → 6, 5km → 4), center cell + 8 neighbours = 9 cells, har cell se Redis (geohash → business IDs) parallel mein query, phir business info Redis se details, haversine distance se filter aur sort, top results return. Cache keys geohash-based; business table shard by business ID; updates daily batch mein. Trade-off bolo: geohash (easy, fixed grid) vs quadtree (k-nearest, density adaptive) vs S2 (geofencing)."
+    },
+    {
+      "q": "Geohash vs Quadtree vs Google S2 — which would you choose and why?",
+      "answer": "Geohash: sabse easy, koi tree rebuild nahi, fixed-radius search ke liye perfect, updates cheap — par fixed grid size aur boundary issue (9-cell se manage). Quadtree: density ke hisaab se grid adapt hota hai (sheher vs gaon) aur k-nearest queries fast — par implement mushkil aur update = rebuild/locking. Google S2: Hilbert curve based, arbitrary geofence shapes + min/max level control — par sabse complex. Meri default: simple radius search → geohash; agar 'nearest 10' ya skewed density chahiye → quadtree; geofencing feature aaye → S2. Interview mein scenario ke saath justify karna hi answer hai."
+    },
+    {
+      "q": "Search QPS peaks par 10x badh jaata hai (lunch hour, dense city). How does the system absorb it?",
+      "answer": "Pehle kahaani: LBS stateless hai — horizontal autoscale se seconds mein naye instances. Layer-wise: (1) cache layer pehle hit hota hai — geohash → IDs aur business_id → details dono Redis mein, hot path DB ko nahi chhoota, (2) geohash index tables read replicas par replicate kar do — read load baat do, (3) DB shard by business ID taaki single shard par hotspot na bane, (4) geohash vs quadtree ka decision — quadtree in-memory hai ek server par, isliye us node par CPU badhe toh shard/replica hi solution, (5) business updates daily batch mein hain — write spike hi nahi, read-heavy problem hai. Monitoring: per-cell cache hit rate aur LBS p99 latency."
+    },
+    {
+      "q": "Explain the geohash boundary problem with a concrete example and how your design handles it.",
+      "answer": "Socho do cafes jo sirf 10 metre par hain, par ek cell '9q8yym' aur doosre '9q8yyh' mein (cell boundary ke opposite sides). Shared prefix chhota ya zero — sirf center cell query karne se doosra restaurant bilkul miss ho jayega, jabki user ko dono dikhne chahiye. Solution: har search mein apne cell ke saath 8 neighbours (3×3 grid = 9 cells) uthao, unke business IDs parallel mein Redis se fetch karo, phir haversine distance se radius ke andar wale filter karo. Extra cells thoda over-fetch karte hain (zyada IDs, thoda latency) par correctness guaranteed — yahi tolerance lena padta hai. Radius badhne par cell bhi badhti hai (length kam), isliye over-fetch proportional rehta hai."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "peak-qps-math",
+      "text": "(a) 100M DAU × 5 searches ÷ 86,400 = daily average QPS verify karo. (b) Agar 30% searches ek 4-ghante ke peak mein concentrate hain to peak QPS kitna? (c) 10x spike aane par total kitne LBS instances chahiye agar ek instance 2,000 QPS handle kare (peak ke waqt)?",
+      "hint": "(b) 500M × 0.3 ÷ (4 × 3600), (c) peak QPS × 10 ÷ 2000."
+    },
+    {
+      "id": "radius-length-reasoning",
+      "text": "Batao: (a) 500m ke liye geohash length 6 hi kyun, length 3 use karne par kya hoga? (b) 9-cell search ke baad total query cells kitni hain aur har cell se kya aata hai? (c) Agar radius 10km ho to length kis taraf jaani chahiye aur kyun?",
+      "hint": "Length chhoti = cell badi = zyada businesses per cell + zyada latency."
+    },
+    {
+      "id": "boundary-example",
+      "text": "Do restaurants 'Coffee A' aur 'Coffee B' ko lat/lon do (10m ke andar) soch kar likho: dono ka geohash length 6 nikaalo (code.json wala encoder use kar lo), batao shared prefix kitna hai, aur normal single-cell query kis ko miss karti. Phir 9-cell search ka fayda 1 line mein.",
+      "hint": "0.0001° latitude ≈ 11 metre — do points ko cell boundary ke opposite rakho."
+    },
+    {
+      "id": "index-tradeoff-mapping",
+      "text": "Teen scenarios ke liye sahi index choose karo + 1 line reason: (a) '2 km ke andar sab petrol pumps' (radius fixed), (b) 'mere 5 sabse nazdeek restaurants' (k-nearest), (c) 'is city ke andar jo bhi ho' (irregular boundary geofence).",
+      "hint": "Fixed radius / density + k-nearest / arbitrary shape — geohash, quadtree, S2."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "geohash-encoder",
+      "title": "Geohash Encode + Decode",
+      "brief": "`geohashEncode(lat, lon, precision)` aur `geohashDecode(hash)` likho. Algorithm: lat/lon ranges (-90..90, -180..180) ko recursively 4 quadrants mein baato — pehle longitude, phir latitude alternate hoti hai; midpoint se upar/right = bit 1, warna 0. Har 5 bits = 1 character `BASE32` (diya hua hai). Decode: character ke 5 bits wapas ranges par apply karke `{ latMin, latMax, lonMin, lonMax }` return karo jisme original point contain ho.",
+      "starterCode": "const B32 = '0123456789bcdefghjkmnpqrstuvwxyz'\n\nfunction geohashEncode(lat, lon, precision) {\n  // TODO: ranges -90..90 / -180..180 rakho, lon-lat alternate karo\n  // TODO: har 5 bits par 1 base32 char append karo\n  return ''\n}\n\nfunction geohashDecode(hash) {\n  // TODO: character ke bits se ranges wapas compute karo\n  return { latMin: 0, latMax: 0, lonMin: 0, lonMax: 0 }\n}",
+      "tests": [
+        "assert.equal(geohashEncode(37.776720, -122.416730, 6), '9q8yym', 'SF point = 9q8yym (lesson ki 500m cell)')",
+        "assert.equal(geohashEncode(57.64911, 10.40744, 11), 'u4pruydqqvj', 'classic test vector: u4pruydqqvj')",
+        "assert.equal(geohashEncode(42.6, -5.6, 5), 'ezs42', 'classic test vector: ezs42')",
+        "const h = geohashEncode(37.776720, -122.416730, 6)\nconst b = geohashDecode(h)\nassert(b.latMin <= 37.776720 && 37.776720 <= b.latMax, 'decode bounds lat ko contain karein')\nassert(b.lonMin <= -122.416730 && -122.416730 <= b.lonMax, 'decode bounds lon ko contain karein')",
+        "assert.equal(geohashEncode(0, 0, 6).length, 6, 'precision = output ki length')\nassert.equal(geohashEncode(0, 0, 6), 's00000', 'origin point ka prefix s00000')"
+      ],
+      "solution": "const B32 = '0123456789bcdefghjkmnpqrstuvwxyz'\n\nfunction geohashEncode(lat, lon, precision) {\n  let latMin = -90, latMax = 90, lonMin = -180, lonMax = 180\n  let hash = '', bit = 0, ch = 0, even = true  // even = longitude ki baari\n  while (hash.length < precision) {\n    if (even) {\n      const mid = (lonMin + lonMax) / 2\n      if (lon >= mid) { ch = (ch << 1) + 1; lonMin = mid }\n      else { ch = (ch << 1); lonMax = mid }\n    } else {\n      const mid = (latMin + latMax) / 2\n      if (lat >= mid) { ch = (ch << 1) + 1; latMin = mid }\n      else { ch = (ch << 1); latMax = mid }\n    }\n    even = !even\n    bit++\n    if (bit === 5) { hash += B32[ch]; bit = 0; ch = 0 }\n  }\n  return hash\n}\n\nfunction geohashDecode(hash) {\n  let latMin = -90, latMax = 90, lonMin = -180, lonMax = 180, even = true\n  for (const c of hash) {\n    const cd = B32.indexOf(c)\n    if (cd < 0) throw new Error('galat geohash character: ' + c)\n    for (let mask = 16; mask > 0; mask >>= 1) {\n      const one = (cd & mask) !== 0\n      if (even) { const mid = (lonMin + lonMax) / 2; if (one) lonMin = mid; else lonMax = mid }\n      else { const mid = (latMin + latMax) / 2; if (one) latMin = mid; else latMax = mid }\n      even = !even\n    }\n  }\n  return { latMin, latMax, lonMin, lonMax }\n}"
+    },
+    {
+      "id": "nearby-radius-filter",
+      "title": "Radius Filter + Distance Sort",
+      "brief": "`findNearby(businesses, lat, lon, radiusKm)` likho — `businesses` array hai `{ id, lat, lon, ... }` ka. Sirf wo return karo jo radius ke andar hain, har element mein `distanceKm` property add karo, aur **distance ascending** mein sort karo. Distance ke liye haversine: `d = 2R · asin(√(sin²(Δφ/2) + cosφ₁·cosφ₂·sin²(Δλ/2)))`, `R = 6371` km, angles radians mein (`° × π/180`). Ye exact spherical distance hai — linear approximation mat use karo.",
+      "starterCode": "function findNearby(businesses, lat, lon, radiusKm) {\n  // TODO: haversine se distanceKm nikaalo\n  // TODO: radius ke andar wale filter karo, distance ascending mein sort karo\n  return []\n}",
+      "tests": [
+        "const list = [\n  { id: 1, lat: 37.7767, lon: -122.4167 },\n  { id: 2, lat: 37.8767, lon: -122.4167 }\n]\nconst r = findNearby(list, 37.7767, -122.4167, 5)\nassert.equal(r.length, 1, '5 km radius = doosra point (~11 km) bahar')\nassert.equal(r[0].id, 1, 'apni jagah = distance 0, andar')",
+        "const list = [\n  { id: 1, lat: 37.7767, lon: -122.4167 },\n  { id: 2, lat: 37.8767, lon: -122.4167 }\n]\nconst r = findNearby(list, 37.7767, -122.4167, 15)\nassert.equal(r.length, 2, '15 km radius = dono andar')\nassert.equal(JSON.stringify(r.map(b => b.id)), JSON.stringify([1, 2]), 'distance ascending sort')",
+        "const list = [\n  { id: 1, lat: 37.7767, lon: -122.4167 },\n  { id: 2, lat: 37.8767, lon: -122.4167 }\n]\nconst r = findNearby(list, 37.7767, -122.4167, 15)\nassert(Math.abs(r[0].distanceKm) < 0.001, 'khud ki jagah = distance 0')\nassert(Math.abs(r[1].distanceKm - 11.12) < 0.05, '0.1 degree lat ≈ 11.12 km (haversine exact)')",
+        "assert.equal(findNearby([], 37.7767, -122.4167, 5).length, 0, 'khali list = khali result')\nconst r = findNearby([{ id: 9, lat: 37.7767, lon: -122.4167 }], 37.7767, -122.4167, 0)\nassert.equal(r.length, 1, 'radius 0 par bhi exactly wahi jagah include')"
+      ],
+      "solution": "function findNearby(businesses, lat, lon, radiusKm) {\n  const R = 6371\n  const rad = d => d * Math.PI / 180\n  const out = []\n  for (const b of businesses) {\n    const dLat = rad(b.lat - lat)\n    const dLon = rad(b.lon - lon)\n    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2\n    const d = 2 * R * Math.asin(Math.sqrt(a))   // haversine — exact spherical distance\n    if (d <= radiusKm) out.push({ ...b, distanceKm: d })\n  }\n  return out.sort((x, y) => x.distanceKm - y.distanceKm)\n}"
+    }
+  ]
+}

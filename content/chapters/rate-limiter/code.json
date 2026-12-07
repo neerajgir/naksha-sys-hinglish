@@ -1,0 +1,28 @@
+{
+  "snippets": [
+    {
+      "id": "token-bucket",
+      "title": "Token Bucket — JS implementation",
+      "note": "Gullak wala model: tokens fixed rate se bharte hain, har request ek kharch karti hai.",
+      "code": "class TokenBucket {\n  constructor(capacity, refillPerSec) {\n    this.capacity = capacity      // burst limit\n    this.refillPerSec = refillPerSec\n    this.tokens = capacity        // bucket shuru mein full\n    this.last = Date.now()\n  }\n\n  allowRequest() {\n    this.#refill()\n    if (this.tokens < 1) return false  // quota khatam — reject (429)\n    this.tokens -= 1\n    return true\n  }\n\n  #refill() {\n    const elapsed = (Date.now() - this.last) / 1000\n    // kabhi capacity se zyada tokens nahi honge\n    this.tokens = Math.min(this.capacity, this.tokens + elapsed * this.refillPerSec)\n    this.last = Date.now()\n  }\n}\n\n// 100 burst, har second 2 tokens wapas\nconst limiter = new TokenBucket(100, 2)\nlimiter.allowRequest() // true\n"
+    },
+    {
+      "id": "leaking-bucket",
+      "title": "Leaking Bucket — FIFO queue ke saath",
+      "note": "Output fixed speed par leak hota hai — downstream ko kabhi burst nahi milega.",
+      "code": "class LeakingBucket {\n  constructor(capacity, leakPerSec) {\n    this.capacity = capacity\n    this.leakPerSec = leakPerSec\n    this.queue = []     // FIFO — pending requests\n    this.last = Date.now()\n  }\n\n  enqueue(request) {\n    this.#leak()\n    if (this.queue.length >= this.capacity) return false // bucket full\n    this.queue.push(request)\n    return true\n  }\n\n  #leak() {\n    const elapsed = (Date.now() - this.last) / 1000\n    const leaked = Math.floor(elapsed * this.leakPerSec)\n    this.queue.splice(0, leaked)   // jo purana leak hua, nikal do\n    this.last = Date.now()\n  }\n}\n\nconst q = new LeakingBucket(10, 2) // 10 pending tak, 2/sec output\nq.enqueue({ userId: 1 }) // true\n"
+    },
+    {
+      "id": "fixed-window-counter",
+      "title": "Fixed Window Counter — Map ke saath",
+      "note": "Sabse simple: har window ka apna counter. Boundary bug isi mein hai — dhyan se.",
+      "code": "class FixedWindowCounter {\n  constructor(windowMs, limit) {\n    this.windowMs = windowMs\n    this.limit = limit\n    this.counts = new Map() // key -> { windowStart, count }\n  }\n\n  allow(key) {\n    const now = Date.now()\n    const windowStart = Math.floor(now / this.windowMs) * this.windowMs\n    const entry = this.counts.get(key)\n\n    if (!entry || entry.windowStart !== windowStart) {\n      // naya window shuru — count fresh\n      this.counts.set(key, { windowStart, count: 1 })\n      return true\n    }\n\n    entry.count += 1\n    return entry.count <= this.limit\n  }\n}\n\n// 1 minute = 60,000 ms, limit 100 per key\nconst counter = new FixedWindowCounter(60_000, 100)\ncounter.allow('user:42') // true / false based on count\n"
+    },
+    {
+      "id": "sliding-window-counter",
+      "title": "Sliding Window Counter — weighted hybrid",
+      "note": "Fixed window ka counter + sliding log ki accuracy — production ka sweet spot.",
+      "code": "class SlidingWindowCounter {\n  constructor(windowMs, limit) {\n    this.windowMs = windowMs\n    this.limit = limit\n    this.buckets = new Map() // key -> { prev, curr, currStart }\n  }\n\n  allow(key) {\n    const now = Date.now()\n    const currStart = Math.floor(now / this.windowMs) * this.windowMs\n    let b = this.buckets.get(key)\n\n    if (!b || b.currStart !== currStart) {\n      // naya window: purana 'curr' ban gaya 'prev'\n      b = { prev: b ? b.curr : 0, curr: 0, currStart }\n      this.buckets.set(key, b)\n    }\n\n    // current window ka fraction jo already guzar chuka hai\n    const elapsed = (now - currStart) / this.windowMs\n    const estimate = b.prev * (1 - elapsed) + b.curr\n\n    if (estimate + 1 > this.limit) return false\n    b.curr += 1\n    return true\n  }\n}\n\n// boundary par bhi smooth — 2x burst kabhi nahi\nconst sliding = new SlidingWindowCounter(60_000, 100)\nsliding.allow('user:42')\n"
+    }
+  ]
+}

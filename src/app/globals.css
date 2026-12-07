@@ -1,26 +1,389 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  /* ── Palette: cool paper + blueprint ink + one signal accent ── */
+  --color-paper: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-ink: #10151f;
+  --color-ink-soft: #3d4654;
+  --color-muted: #6b7385;
+  --color-line: #e0e3e9;
+  --color-line-strong: #c9ced8;
+  --color-wire: #2540d9;
+  --color-wire-deep: #1b2fa6;
+  --color-wire-tint: #e9edfc;
+  --color-signal: #e0870a;
+  --color-signal-tint: #fdf2df;
+  --color-pass: #0e8a5f;
+  --color-pass-tint: #edf7f2;
+  --color-fail: #d22b1f;
+  --color-fail-tint: #fdf0ee;
+  --color-night: #131826;
+  --color-on-accent: #ffffff;
+
+  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "Cascadia Mono", monospace;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* Dark mode: same tokens, night blueprint values. Class is set pre-paint. */
+.dark {
+  color-scheme: dark;
+  --color-paper: #0c1018;
+  --color-surface: #131826;
+  --color-ink: #eef1f8;
+  --color-ink-soft: #c6cedf;
+  --color-muted: #8b94a8;
+  --color-line: #232a3d;
+  --color-line-strong: #39415a;
+  --color-wire: #7d9bff;
+  --color-wire-deep: #9db6ff;
+  --color-wire-tint: #1a2340;
+  --color-signal: #f5a830;
+  --color-signal-tint: #2c2108;
+  --color-pass: #4cc48f;
+  --color-pass-tint: #0e2a20;
+  --color-fail: #ff7a6e;
+  --color-fail-tint: #33100d;
+  --color-on-accent: #0b0f2b;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 7.5rem;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--color-wire);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-wire);
+    outline-offset: 2px;
+    border-radius: 2px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Blueprint grid paper — the surface this whole site is drawn on */
+@utility grid-paper {
+  background-image:
+    linear-gradient(to right, rgb(37 64 217 / 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(37 64 217 / 0.055) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+.dark .grid-paper {
+  background-image:
+    linear-gradient(to right, rgb(125 155 255 / 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(125 155 255 / 0.09) 1px, transparent 1px);
+}
+
+/* ── Rendered markdown (hinglish.md + lesson.md) ───────────────── */
+.prose-nd {
+  font-size: 1.005rem;
+  line-height: 1.75;
+  color: var(--color-ink-soft);
+}
+.prose-nd > * + * {
+  margin-top: 1.05em;
+}
+.prose-nd h1 {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-ink);
+  letter-spacing: -0.015em;
+  margin-top: 0.2em;
+}
+.prose-nd h2 {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--color-ink);
+  letter-spacing: -0.01em;
+  margin-top: 2.4em;
+  padding-top: 0.9em;
+  border-top: 1px solid var(--color-line);
+}
+.prose-nd h3 {
+  font-family: var(--font-display);
+  font-size: 1.13rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  margin-top: 1.9em;
+}
+.prose-nd h4,
+.prose-nd h5,
+.prose-nd h6 {
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  margin-top: 1.6em;
+}
+.prose-nd strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.prose-nd a {
+  color: var(--color-wire);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.prose-nd ul,
+.prose-nd ol {
+  padding-left: 1.4em;
+}
+.prose-nd ul {
+  list-style: none;
+}
+.prose-nd ul > li {
+  position: relative;
+  padding-left: 0.1em;
+}
+.prose-nd ul > li::before {
+  content: "";
+  position: absolute;
+  left: -1.05em;
+  top: 0.72em;
+  width: 6px;
+  height: 6px;
+  background: var(--color-wire);
+}
+.prose-nd ol {
+  list-style: decimal;
+}
+.prose-nd ol > li::marker {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--color-wire);
+}
+.prose-nd li + li {
+  margin-top: 0.4em;
+}
+.prose-nd blockquote {
+  border-left: 3px solid var(--color-signal);
+  background: var(--color-signal-tint);
+  padding: 0.8em 1.1em;
+  border-radius: 0 6px 6px 0;
+  color: var(--color-ink);
+}
+.prose-nd blockquote p + p {
+  margin-top: 0.6em;
+}
+.prose-nd hr {
+  border: 0;
+  border-top: 1px dashed var(--color-line-strong);
+  margin: 2.2em 0;
+}
+.prose-nd code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--color-wire-tint);
+  color: var(--color-wire-deep);
+  padding: 0.12em 0.38em;
+  border-radius: 4px;
+}
+.dark .prose-nd code {
+  color: var(--color-wire);
+}
+.prose-nd pre {
+  background: var(--color-night);
+  border: 1px solid #232a3d;
+  border-radius: 10px;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.65;
+}
+.prose-nd pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
+.prose-nd img {
+  display: block;
+  margin: 1.6em auto;
+  max-width: 100%;
+  height: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  padding: 0.9rem;
+}
+.prose-nd table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  display: block;
+  overflow-x: auto;
+}
+.prose-nd th,
+.prose-nd td {
+  border: 1px solid var(--color-line);
+  padding: 0.5em 0.75em;
+  text-align: left;
+}
+.prose-nd th {
+  background: var(--color-wire-tint);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.prose-nd .heading-anchor {
+  opacity: 0;
+  margin-left: 0.4em;
+  font-weight: 400;
+  color: var(--color-wire);
+  transition: opacity 0.15s;
+}
+.prose-nd h2:hover .heading-anchor,
+.prose-nd h3:hover .heading-anchor {
+  opacity: 1;
+}
+
+/* ── Syntax theme: night-ink code blocks ───────────────────────── */
+.hljs {
+  color: #d7dce5;
+  background: transparent;
+}
+.hljs-comment,
+.hljs-quote {
+  color: #6c7385;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-type {
+  color: #8aa4ff;
+}
+.hljs-string,
+.hljs-attr,
+.hljs-addition {
+  color: #96d6a0;
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: #f0b35b;
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: #e6e9f0;
+  font-weight: 600;
+}
+.hljs-built_in,
+.hljs-class .hljs-title {
+  color: #7fd1c4;
+}
+.hljs-variable,
+.hljs-template-variable,
+.hljs-params {
+  color: #d7dce5;
+}
+.hljs-meta {
+  color: #a79dff;
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}
+
+/* ── Hero: packets travelling the blueprint ────────────────────── */
+@keyframes wire-draw {
+  from {
+    stroke-dashoffset: var(--dash, 400);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes wire-flow {
+  to {
+    stroke-dashoffset: -60;
+  }
+}
+@keyframes node-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.hero-wire {
+  stroke-dasharray: 6 5;
+  animation: wire-flow 2.4s linear infinite;
+}
+.hero-node {
+  animation: node-in 0.5s ease-out both;
+}
+.hero-stage-label {
+  animation: node-in 0.5s ease-out both;
+}
+
+/* ── Simulator range inputs ─────────────────────────── */
+.sim-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-line);
+  outline: none;
+  cursor: pointer;
+}
+.sim-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-wire);
+  border: 2px solid var(--color-surface);
+  box-shadow: 0 1px 4px rgba(16, 21, 31, 0.25);
+}
+.sim-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-wire);
+  border: 2px solid var(--color-surface);
+  box-shadow: 0 1px 4px rgba(16, 21, 31, 0.25);
+}
+.sim-range:focus-visible {
+  outline: 2px solid var(--color-wire);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .hero-wire,
+  .hero-node,
+  .hero-stage-label {
+    animation: none !important;
+  }
 }

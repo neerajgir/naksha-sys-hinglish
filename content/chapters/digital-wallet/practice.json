@@ -1,0 +1,99 @@
+{
+  "quiz": [
+    {
+      "q": "Digital wallet mein 1M TPS goal per original RDB node (~1000 TPS) se kaise pahunchenge?",
+      "options": ["Ek bada server lo", "In-memory sharded balances (Redis) + per-node TPS badhao, stateless service scale karo", "2PC use karo", "Cache kam karo"],
+      "answer": 1,
+      "why": "Balances `map<user_id, balance>` in-memory shards mein. Shard = hash(account) % N, config ZooKeeper mein. Service stateless, horizontal scale."
+    },
+    {
+      "q": "Cross-shard transfer ki asal problem kya hai?",
+      "options": ["Latency", "Atomicity: do accounts alag shards par — dono legs ek saath commit nahi hote", "Storage", "Encryption"],
+      "answer": 1,
+      "why": "Ek shard debit kare, dusra credit se pehle crash ho jaye — paise hawa mein. Distributed transaction chahiye: TCC ya Saga."
+    },
+    {
+      "q": "TCC (Try-Confirm/Cancel) mein hanging try kya hai?",
+      "options": ["Slow try", "Confirm cancel se pehle aaye bina try ke — transaction log guard se roka jata hai", "Network partition", "Deadlock"],
+      "answer": 1,
+      "why": "Try kabhi call nahi hua par confirm/cancel aaya. Guard: txn log check — try record nahi hai to no-op/abort."
+    },
+    {
+      "q": "Saga vs 2PC?",
+      "options": ["Saga blocking hai", "Saga local transactions + compensations, coordinator SPOF nahi; 2PC blocking, coordinator dependency", "Dono same", "2PC faster hai"],
+      "answer": 1,
+      "why": "Saga eventual consistency deta hai with compensation logic. 2PC participants lock karke wait karte hain — coordinator fail to stuck."
+    },
+    {
+      "q": "Event sourcing yahan kyun chahiye?",
+      "options": ["Sirf logs ke liye", "Reproducibility: poora history replay karke state rebuild — audit + recovery ek hi mechanism", "Faster writes", "Compression"],
+      "answer": 1,
+      "why": "Balance = events ka fold. Replay se original state exact rebuild; reconciliation se sirf mismatch pata chalta hai, root cause nahi."
+    },
+    {
+      "q": "transaction_id kis liye?",
+      "options": ["Tracking sirf", "Idempotency key — duplicate request same stored result, balance dobara nahi hila", "Encryption", "Sharding ke liye"],
+      "answer": 1,
+      "why": "Client UUID unique key hai. Same id retry par transaction dobara execute nahi hota."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a digital wallet supporting 1M TPS wallet-to-wallet transfers with strict correctness.",
+      "answer": "Scope: wallet-to-wallet transfers only; 1M TPS; 99.99% availability; transactional guarantees; reproducibility requirement (replay se history reconstruct). Math: RDB ~1000 TPS/node — traditional approach 1000 nodes. Goal per-node TPS badhana: in-memory sharded balances (Redis map user→balance), shard by hash(account_id)%N, config in ZooKeeper. Wallet service stateless horizontal. API POST /v1/wallet/balance_transfer {from,to,amount(string),currency,transaction_id=idempotency}. Atomicity cross-shard: TCC (try hold debit → confirm credit → cancel release on fail/timeout) with failure modes hanging/empty rollback guard via txn log; or Saga (debit → credit; fail par compensate) orchestrated state machine. Event sourcing: append-only per-account log, balance replay se derive; Raft replication per shard for durability. Idempotency via transaction_id. Trade-offs: TCC strong consistency par implementation complexity; Saga simpler eventually consistent with compensation business logic."
+    },
+    {
+      "q": "Walk through TCC failure modes: hanging try and empty rollback.",
+      "answer": "Hanging: coordinator crash/timeout ke baad try record nahi hai lekin confirm/cancel call aata hai. Guard: confirm/cancel se pehle txn log check — try not found to ignore/abort confirm, cancel no-op. Empty rollback: cancel try se pehle aaya — nothing to release; log mein cancel mark karo taaki baad mein aane wala try turant cancel ho. Timeout on try: auto-cancel job holds release karta hai. Always idempotent try/confirm/cancel implement karo."
+    },
+    {
+      "q": "How does event sourcing give reproducibility, and what does it cost?",
+      "answer": "Har state change event (BalanceDebited, BalanceCredited) append-only log mein. Balance = fold events in order. Replay from beginning → exact same state deterministically. Audit, dispute debugging, disaster recovery teeno ek mechanism se. Costs: storage high (events forever compress/tier), query-side materialized views cache karne padte hain current balance ke liye, schema evolution dhyan se (upcasting). High-performance: in-memory sharded event store sequential append; snapshots periodic for fast rebuild."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tcc-flow",
+      "text": "A se B 50 transfer TCC mein steps likho: try, confirm, cancel. Har step par A/B balance state kya hai?",
+      "hint": "Try: A hold −50 (available 50 less, actual balance same?). Confirm: hold commit + B +50."
+    },
+    {
+      "id": "saga-fail",
+      "text": "Saga: debit A ok, credit B fail. Compensation steps kya hain? Aur agar compensation bhi fail ho to?",
+      "hint": "Credit A back. Compensation fail = retry queue + manual ops alert."
+    },
+    {
+      "id": "idempotency",
+      "text": "Client same transaction_id par request retry kare to server kya kare? Sequence diagram words mein.",
+      "hint": "Lookup by tx id; found → stored response return."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "ledger-fold",
+      "title": "Event-sourced balance",
+      "brief": "`balanceOf(events, account)` events array `[{type:'debit'|'credit', account, amount}]` se account balance fold karo (debit −, credit +). `projectBalances(events)` saare accounts ka map banao.",
+      "starterCode": "function balanceOf(events, account) { /* TODO */ return 0 }\nfunction projectBalances(events) { /* TODO */ return {} }",
+      "tests": [
+        "const ev = [{type:'credit',account:'A',amount:100},{type:'debit',account:'A',amount:30}]\nassert.equal(balanceOf(ev, 'A'), 70, 'credit minus debit')",
+        "const ev = [{type:'debit',account:'B',amount:10}]\nassert.equal(balanceOf(ev, 'A'), 0, 'dusra account zero')",
+        "const ev = [{type:'credit',account:'A',amount:50},{type:'credit',account:'B',amount:20}]\nconst m = projectBalances(ev)\nassert.equal(m.A, 50, 'A projected')\nassert.equal(m.B, 20, 'B projected')",
+        "const ev = []\nassert.equal(balanceOf(ev, 'A'), 0, 'empty zero')"
+      ],
+      "solution": "function balanceOf(events, account) {\n  let bal = 0\n  for (const e of events) {\n    if (e.account !== account) continue\n    bal += e.type === 'credit' ? e.amount : -e.amount\n  }\n  return bal\n}\nfunction projectBalances(events) {\n  const out = {}\n  for (const e of events) {\n    out[e.account] = (out[e.account] ?? 0) + (e.type === 'credit' ? e.amount : -e.amount)\n  }\n  return out\n}"
+    },
+    {
+      "id": "wallet-transfer",
+      "title": "Idempotent wallet transfer",
+      "brief": "`Wallet` class: constructor balances object. `transfer(from, to, amount, txId)` — txId pehle dekha hai to `false` (already applied, balance nahi badlega); insufficient balance par `false`; warna debit+credit aur `true`. `balanceOf(account)` current balance.",
+      "starterCode": "class Wallet {\n  constructor(balances) { this.balances = { ...balances }; this.applied = new Set() }\n  transfer(from, to, amount, txId) { /* TODO */ return false }\n  balanceOf(account) { return this.balances[account] ?? 0 }\n}",
+      "tests": [
+        "const w = new Wallet({ A: 100, B: 0 })\nassert.equal(w.transfer('A', 'B', 30, 't1'), true, 'valid transfer')\nassert.equal(w.balanceOf('B'), 30, 'B credited')",
+        "const w = new Wallet({ A: 100, B: 0 })\nw.transfer('A', 'B', 30, 't1')\nassert.equal(w.transfer('A', 'B', 30, 't1'), false, 'duplicate txId rejected')\nassert.equal(w.balanceOf('B'), 30, 'dobara credit nahi')",
+        "const w = new Wallet({ A: 10, B: 0 })\nassert.equal(w.transfer('A', 'B', 50, 't1'), false, 'insufficient funds')\nassert.equal(w.balanceOf('A'), 10, 'balance unchanged')",
+        "const w = new Wallet({ A: 100 })\nassert.equal(w.transfer('A', 'newuser', 10, 't1'), true, 'naya account credited')\nassert.equal(w.balanceOf('newuser'), 10, 'new account balance')"
+      ],
+      "solution": "class Wallet {\n  constructor(balances) { this.balances = { ...balances }; this.applied = new Set() }\n  transfer(from, to, amount, txId) {\n    if (this.applied.has(txId)) return false\n    const bal = this.balances[from] ?? 0\n    if (bal < amount) return false\n    this.applied.add(txId)\n    this.balances[from] = bal - amount\n    this.balances[to] = (this.balances[to] ?? 0) + amount\n    return true\n  }\n  balanceOf(account) { return this.balances[account] ?? 0 }\n}"
+    }
+  ]
+}

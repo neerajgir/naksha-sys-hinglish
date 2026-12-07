@@ -1,0 +1,105 @@
+{
+  "quiz": [
+    {
+      "q": "Apps mein reads aur writes ka typical ratio kya hota hai?",
+      "options": ["Reads aur writes barabar", "Reads likhne se kaafi zyada (jaise 90:10)", "Writes reads se zyada", "Sirf reads hoti hain"],
+      "answer": 1,
+      "why": "Isi wajah se master-slave replication kaam karta hai — writes ek master par, reads bahut saare replicas par."
+    },
+    {
+      "q": "Horizontal scaling ke liye web tier ko kaisa hona chahiye?",
+      "options": ["Stateful — session server par", "Stateless — session shared store mein", "Sirf ek server par", "Database ke saath hi same machine par"],
+      "answer": 1,
+      "why": "Stateful server par request dusre server par jaate hi session gayab. Stateless ho to koi bhi server koi bhi request le sakta hai."
+    },
+    {
+      "q": "Cache full ho jaye to kaunsa eviction policy sabse popular hai?",
+      "options": ["Random", "FIFO", "LRU (Least Recently Used)", "Largest first"],
+      "answer": 2,
+      "why": "LRU sabse kam recently use hue item ko nikaalta hai — real access patterns ke hisaab se sabse zyada hit rate deta hai."
+    },
+    {
+      "q": "NoSQL kab sahi choice ho sakta hai?",
+      "options": ["Jab transactions aur joins chahiye", "Jab data unstructured ho aur super-low latency chahiye", "Jab reporting ke liye complex SQL queries chahiye", "Jab sirf ek user ho"],
+      "answer": 1,
+      "why": "Unstructured data, JSON serialize/deserialize aur low latency NoSQL ke classic use cases hain. Transactions/joins SQL ka territory hai."
+    },
+    {
+      "q": "Master database down ho jaye to kya karna chahiye?",
+      "options": ["Sab kuch band kar do", "Ek slave ko promote karke naya master banao", "Cache ko master bana do", "Reads band kar do"],
+      "answer": 1,
+      "why": "Slave ko master promote karte hain, par usme replication lag ho sakta hai — data recovery scripts chalti hain."
+    },
+    {
+      "q": "Database sharding kab lena chahiye?",
+      "options": ["Sabse pehle, day 0 par", "Jab cache aur replicas kaam na karein — aakhri option ke taur par", "Jab sirf 1000 users hon", "Jab data relational na ho"],
+      "answer": 1,
+      "why": "Sharding se joins aur cross-shard transactions tootte hain. Pehle replicas, cache aur read/write split se kaam chalao."
+    }
+  ],
+  "questions": [
+    {
+      "q": "A startup has 10K users today and expects 10M in two years. Walk me through how you'd evolve the architecture, in order.",
+      "answer": "Day 0: ek server par app + DB. Traffic badhi to DB ko alag server par shift karunga. Phir stateless web tier + load balancer, sessions Redis mein. Uske baad master-slave replication — writes master, reads replicas. Read-heavy data (product pages, profiles) ke liye cache layer TTL + LRU ke saath, images ke liye CDN. Async kaam (emails, thumbnails) message queue mein. Sabse aakhir mein, agar DB write size bhi handle na kare, tab sharding. Har step par metric dekhunga (latency, DB CPU) — architecture ko requirement drive karni chahiye, hype nahi."
+    },
+    {
+      "q": "Why is DB replication lag dangerous, and how do you handle it at the application level?",
+      "answer": "Lag ka matlab replica ki data thodi purani ho sakti hai — user ne profile update ki, aur agla read purana data dikha de (read-your-own-writes violation). Handle karne ke liye: critical reads (payment confirm, profile update ke turant baad) master se karo; baaki reads replicas se. Ya user ke session mein last-write timestamp rakh ke sirf uske taze writes master se padho. Worst-case cached state ko UI mein 'saving...' dikhao jab tak write confirm na ho."
+    },
+    {
+      "q": "Your cache and database get out of sync (stale data). How do you design against that?",
+      "answer": "Multiple approaches hain: (1) Cache-aside — read par seedha invalidate karo, write par delete karo (update nahi, delete) taaki next read fresh DB se aaye. (2) TTL chhoti rakho taaki stale window bounded ho. (3) Write-through — write dono par, par latency badhti hai. (4) Versioned keys (key:v2) — cache invalidate atomic ho jata hai. Main cache-aside + TTL choose karunga, aur read-after-write cases mein DB se padho. Monitoring mein hit rate aur entry age track karunga."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "journey-sketch",
+      "text": "Ek A4 par 6 boxes banao: single server → DB alag → LB + stateless → replicas → cache → CDN. Har box ke neeche ek line likho 'ye brick kyun lagaya aur iske baad kya trade-off aaya'.",
+      "hint": "Trade-off examples: replicas → replication lag; cache → stale data; sharding → joins tootte hain."
+    },
+    {
+      "id": "capacity-math",
+      "text": "Ek app ke 10M daily active users hain, har user din mein 20 reads aur 2 writes karta hai. (a) peak reads/sec estimate karo (average ka 3x), (b) kitne read replicas chahiye agar ek replica 5000 reads/sec le sakti hai, (c) ek write master kaafi hai ya nahi?",
+      "hint": "Average reads/sec = 10M × 20 ÷ 86,400."
+    },
+    {
+      "id": "sql-vs-nosql",
+      "text": "Teen products ke liye DB type choose karo + 1 line reason: (a) bank transfer app, (b) chat message history, (c) product catalog jahan har product ki alag fields hain.",
+      "hint": "Transactions, ordering, flexible schema — inko check karo."
+    },
+    {
+      "id": "lru-trace",
+      "text": "LRU cache capacity 3 rakho. Sequence karo: put(a), put(b), put(c), get(a), put(d), get(b), put(e), get(f). Har step par batao konsa item evict hua aur abhi cache mein kya hai.",
+      "hint": "get() bhi recency badal deta hai — yehi trick hai."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "lru-cache",
+      "title": "LRU Cache — capacity ke saath",
+      "brief": "`LRUCache` class banao: `constructor(capacity)`, `get(key)` (miss par `undefined`), `put(key, value)`. Cache bhar jaye to **least recently used** key evict karo. `get` aur `put` dono key ko 'recently used' banate hain. O(1) amortized chahiye (Map ka use karo).",
+      "starterCode": "class LRUCache {\n  constructor(capacity) {\n    this.capacity = capacity\n    // TODO: ek Map rakho — insertion order hi recency order hai\n  }\n\n  get(key) {\n    // TODO: miss par undefined; hit par key ko freshest banao aur value return karo\n  }\n\n  put(key, value) {\n    // TODO: existing key ko delete karke re-insert; size > capacity par oldest evict\n  }\n}",
+      "tests": [
+        "const c = new LRUCache(2)\nc.put('a', 1)\nc.put('b', 2)\nassert.equal(c.get('a'), 1, 'put kiye hue keys return hon')",
+        "const c = new LRUCache(2)\nc.put('a', 1)\nc.put('b', 2)\nc.put('c', 3)\nassert.equal(c.get('a'), undefined, 'a sabse purana tha — evict hua')",
+        "const c = new LRUCache(2)\nc.put('a', 1)\nc.put('b', 2)\nc.get('a')\nc.put('c', 3)\nassert.equal(c.get('b'), undefined, 'get(a) ke baad b LRU ban gaya')",
+        "const c = new LRUCache(2)\nc.put('a', 1)\nc.put('b', 2)\nc.put('a', 10)\nassert.equal(c.get('a'), 10, 'same key par put value update kare')",
+        "const c = new LRUCache(1)\nc.put('x', 1)\nc.put('y', 2)\nassert.equal(c.get('x'), undefined, 'capacity 1 — purana nikal gaya')"
+      ],
+      "solution": "class LRUCache {\n  constructor(capacity) {\n    this.capacity = capacity\n    this.map = new Map()   // insertion order = recency order\n  }\n\n  get(key) {\n    if (!this.map.has(key)) return undefined\n    const value = this.map.get(key)\n    this.map.delete(key)   // hata ke dobara daalo → ab ye freshest hai\n    this.map.set(key, value)\n    return value\n  }\n\n  put(key, value) {\n    if (this.map.has(key)) this.map.delete(key)\n    this.map.set(key, value)\n    if (this.map.size > this.capacity) {\n      // sabse purani key nikal do\n      this.map.delete(this.map.keys().next().value)\n    }\n  }\n}"
+    },
+    {
+      "id": "round-robin",
+      "title": "Round Robin load balancer",
+      "brief": "`RoundRobinBalancer` banao: `constructor(servers)` aur `next()` jo har baar agla server return kare aur end par wapas pehle par aaye. Empty list par `null` return ho.",
+      "starterCode": "class RoundRobinBalancer {\n  constructor(servers) {\n    this.servers = servers\n    // TODO: ek index counter rakho\n  }\n\n  next() {\n    // TODO: current server return karo, index ko modulo se aage badhao\n  }\n}",
+      "tests": [
+        "const lb = new RoundRobinBalancer(['s1', 's2', 's3'])\nassert.equal(lb.next(), 's1', 'pehle s1')",
+        "const lb = new RoundRobinBalancer(['s1', 's2', 's3'])\nlb.next(); lb.next();\nassert.equal(lb.next(), 's3', 'teesra s3')",
+        "const lb = new RoundRobinBalancer(['s1', 's2', 's3'])\nlb.next(); lb.next(); lb.next();\nassert.equal(lb.next(), 's1', 'wapas ghoom ke s1')",
+        "const lb = new RoundRobinBalancer([])\nassert.equal(lb.next(), null, 'empty list par null')"
+      ],
+      "solution": "class RoundRobinBalancer {\n  constructor(servers) {\n    this.servers = servers\n    this.index = 0\n  }\n\n  next() {\n    if (this.servers.length === 0) return null\n    const server = this.servers[this.index]\n    this.index = (this.index + 1) % this.servers.length\n    return server\n  }\n}"
+    }
+  ]
+}

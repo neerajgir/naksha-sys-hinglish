@@ -1,0 +1,99 @@
+{
+  "quiz": [
+    {
+      "q": "Double-entry ledger ka core rule?",
+      "options": ["Har account positive rahe", "Har transaction ke debits = credits (zero-sum)", "Balance directly update karo", "Ek entry kafi hai"],
+      "answer": 1,
+      "why": "Paise vanish nahi hote — ek account se debited amount dusre mein credited. Sum hamesha zero; audit easy."
+    },
+    {
+      "q": "PSP timeout after charge par exactly-once kaise?",
+      "options": ["Retry band karo", "Exactly-once network par impossible hai — at-least-once + idempotency key har hop par", "Timeout badao", "Sirf ek attempt"],
+      "answer": 1,
+      "why": "PSP charge unknown ho sakta hai. Wahi idempotency key par retry PSP ko duplicate charge se rokta hai; webhook reconcile karta hai."
+    },
+    {
+      "q": "Credit card data store kyun nahi karte?",
+      "options": ["DB space", "PCI compliance — third-party PSP tokenize karta hai", "Sirf speed", "Rule nahi hai"],
+      "answer": 1,
+      "why": "Card numbers apne system mein rakhna PCI scope badha deta hai — PSP hosted/tokenized flow use karo."
+    },
+    {
+      "q": "Reconciliation job kya karta hai?",
+      "options": ["Database backup", "Internal ledger vs PSP settlement files compare — mismatch detect", "User emails bhejna", "Cache warmup"],
+      "answer": 1,
+      "why": "Bina reconciliation money loss silently accumulate hota hai. Daily compare mismatches queue karta hai."
+    },
+    {
+      "q": "Saga payment lifecycle mein kyun?",
+      "options": ["Speed ke liye", "Multi-step (auth→capture→settle) har step fail/partial ho sakta hai — state machine + compensation", "2PC blocking avoid karne ke liye bhi", "Design pattern fashion"],
+      "answer": 2,
+      "why": "Saga state machine pending→authorized→captured→settled/failed har step durable rakhta hai; 2PC blocking coordinator SPOF avoid karta hai."
+    },
+    {
+      "q": "Webhook duplicate delivery kaise handle?",
+      "options": ["Sirf ek baar suno", "event_id dedup (unique constraint) + signature verify", "Webhook URL change karo", "PSP ko call karo har baar"],
+      "answer": 1,
+      "why": "Webhooks at-least-once hote hain. Idempotent handler + signature verification dono zaroori."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a payment system handling 1M transactions/day. Focus on correctness.",
+      "answer": "Scope: e-commerce backend (Amazon-like), credit cards via PSP (no card storage, PCI), payments global but single currency assumption, pay-in + pay-out, reconciliation. Math: 1M/day ≈ 12 TPS — throughput trivial. Actors: buyer, seller, payment service, executor, PSP, card schemes, ledger, wallet. Pay-in: POST /v1/payments (checkout_id, orders, card token) → risk/AML check → executor per order PSP authorize/capture with idempotency key → wallet credit → ledger double-entry. Pay-out: due balances → payout orders → PSP/bank, webhook confirms. Failures: PSP timeout unknown state → idempotent retry + polling reconcile; duplicate webhooks dedup event_id; multi-order partial failure compensate per order. Ledger append-only double-entry = source of truth; wallet cached materialized balance. Daily reconciliation internal vs PSP settlement. Saga state machine per payment (pending→authorized→captured→settled/failed)."
+    },
+    {
+      "q": "PSP timeout after charging the card — how do you know if payment succeeded?",
+      "answer": "Timeout ka matlab response loss hai, charge fail nahi. Approach: (1) request mein idempotency key — retry same key par PSP pichhla result return karta hai duplicate charge bina. (2) Webhook async confirm (signature verify). (3) Periodic status poll PSP se. Ledger mein state 'unknown/pending' rakho jab tak confirm na ho; wallet credit sirf captured state par. Reconciliation daily settlement se final verification."
+    },
+    {
+      "q": "Why double-entry ledger instead of just updating balances in a table?",
+      "answer": "Balance table mutable hai — bug/corruption se silently wrong. Double-entry ledger immutable hai: har movement do signed entries (debit/credit), sum zero hamesha invariants check possible. Balance ledger ka derived sum hai — reproduce/audit possible. Fees, refunds, reversals sab entries hain. Disputes mein tx-by-tx trail milta hai. Reconciliation ledger vs external statements se discrepancies detect hote hain."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "ledger-check",
+      "text": "Entries: A −100, B +97, fees +3. Buyer balance? Platform? Invariant check likho (ek line).",
+      "hint": "Sum zero hona chahiye. Platform intermediate 0."
+    },
+    {
+      "id": "failure-drill",
+      "text": "3 orders wali payment: order1 captured, order2 PSP timeout, order3 failed. Ledger/wallet state kya hoga per order, aur next steps?",
+      "hint": "Per-order saga; order2 unknown → idempotent retry/poll; order1 credit already; order3 no credit."
+    },
+    {
+      "id": "recon-design",
+      "text": "Daily reconciliation ke inputs (internal ledger export, PSP settlement file) aur mismatch handling steps likho.",
+      "hint": "Join by PSP transaction id; mismatch types: missing internal, missing external, amount diff."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "ledger",
+      "title": "Double-entry ledger",
+      "brief": "`Ledger` banao: `transfer(from, to, amount, txId)` do entries likhe (from par −amount, to par +amount). `balance(account)` signed sum. `isBalanced()` total zero check.",
+      "starterCode": "class Ledger {\n  constructor() { this.entries = [] }\n  transfer(from, to, amount, txId) { /* TODO */ }\n  balance(account) { /* TODO */ return 0 }\n  isBalanced() { /* TODO */ return true }\n}",
+      "tests": [
+        "const l = new Ledger()\nl.transfer('buyer', 'platform', 100, 't1')\nassert.equal(l.balance('buyer'), -100, 'buyer debited')",
+        "const l = new Ledger()\nl.transfer('buyer', 'platform', 100, 't1')\nassert.equal(l.balance('platform'), 100, 'platform credited')",
+        "const l = new Ledger()\nl.transfer('a', 'b', 50, 't1'); l.transfer('b', 'c', 20, 't2')\nassert.equal(l.balance('b'), 30, 'b net +30')",
+        "const l = new Ledger()\nl.transfer('a', 'b', 50, 't1')\nassert.equal(l.isBalanced(), true, 'zero sum invariant')",
+        "const l = new Ledger()\nassert.equal(l.balance('nobody'), 0, 'unknown account zero')"
+      ],
+      "solution": "class Ledger {\n  constructor() { this.entries = [] }\n  transfer(from, to, amount, txId) {\n    this.entries.push({ account: from, amount: -amount, txId })\n    this.entries.push({ account: to, amount, txId })\n  }\n  balance(account) {\n    return this.entries.filter((e) => e.account === account).reduce((s, e) => s + e.amount, 0)\n  }\n  isBalanced() {\n    return this.entries.reduce((s, e) => s + e.amount, 0) === 0\n  }\n}"
+    },
+    {
+      "id": "saga-run",
+      "title": "Saga runner with compensation",
+      "brief": "`runSaga(steps)` banao jahan step = `{action(), compensate()}`. Steps sequential chalo; fail ho to completed steps reverse order mein compensate karo aur error rethrow karo. Sab pass to `'ok'` return.",
+      "starterCode": "async function runSaga(steps) {\n  // TODO: try each action, track done; catch par reverse compensate + throw\n  return 'ok'\n}",
+      "tests": [
+        "const bal = { A: 100, B: 0 }\nconst steps = [\n  { action: async () => { bal.A -= 30 }, compensate: async () => { bal.A += 30 } },\n  { action: async () => { bal.B += 30 }, compensate: async () => { bal.B -= 30 } },\n]\nconst res = await runSaga(steps)\nassert.equal(res, 'ok', 'saga ok')\nassert.equal(bal.B, 30, 'credit hua')",
+        "const bal = { A: 100, B: 0 }\nconst steps = [\n  { action: async () => { bal.A -= 30 }, compensate: async () => { bal.A += 30 } },\n  { action: async () => { throw new Error('fail') }, compensate: async () => {} },\n]\nlet threw = false\ntry { await runSaga(steps) } catch { threw = true }\nassert(threw, 'error rethrow ho')\nassert.equal(bal.A, 100, 'compensation ne A wapas kiya')",
+        "const order = []\nconst steps = [1,2,3].map((n) => ({\n  action: async () => { order.push('do' + n) },\n  compensate: async () => { order.push('undo' + n) },\n}))\nsteps[2].action = async () => { throw new Error('x') }\ntry { await runSaga(steps) } catch {}\nassert.equal(order.join(','), 'do1,do2,undo2,undo1', 'reverse compensation order')"
+      ],
+      "solution": "async function runSaga(steps) {\n  const done = []\n  for (const step of steps) {\n    try {\n      await step.action()\n      done.push(step)\n    } catch (e) {\n      for (const s of [...done].reverse()) {\n        if (s.compensate) await s.compensate()\n      }\n      throw e\n    }\n  }\n  return 'ok'\n}"
+    }
+  ]
+}

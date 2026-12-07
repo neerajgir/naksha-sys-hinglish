@@ -1,0 +1,138 @@
+{
+  "quiz": [
+    {
+      "q": "Fan-out on write ka sabse bada drawback kya hai?",
+      "options": [
+        "Feed retrieval slow ho jaati hai",
+        "Bahut zyada followers wale users par write time bahut mehnga ho jaata hai",
+        "Posts DB mein store nahi hote",
+        "Reverse chronological order lagana padta hai"
+      ],
+      "answer": 1,
+      "why": "Post likhte hi har friend ke feed mein write hoti hai — 10M followers wale celebrity ke post par 10M cache writes. Retrieval is model ki strength hai, weakness nahi."
+    },
+    {
+      "q": "News feed cache mein kya store karte hain?",
+      "options": [
+        "Poore user aur post objects (text + image + metadata)",
+        "Sirf `<post_id, user_id>` pairs / post IDs",
+        "Sirf friend list",
+        "Like aur comment counts"
+      ],
+      "answer": 1,
+      "why": "Sirf IDs rakhte hain taaki memory bach sake; poora content content cache/DB mein hai aur read time par hydrate hota hai."
+    },
+    {
+      "q": "Feed ko kis order mein sort kiya jata hai (is chapter ke simple design mein)?",
+      "options": [
+        "Reverse chronological — newest sabse upar",
+        "Alphabetical",
+        "Most liked pehle",
+        "Random"
+      ],
+      "answer": 0,
+      "why": "Requirements ke hisaab se simplicity ke liye reverse chronological — ranking/algo baad ki baat, pehle order clear chahiye."
+    },
+    {
+      "q": "Hybrid fanout approach kaise kaam karta hai?",
+      "options": [
+        "Sab users par pull lagao",
+        "Most users par push, high-follower (celebrity) users par pull",
+        "Har post ko dono tareeke se bhejo",
+        "Push kabhi mat use karo"
+      ],
+      "answer": 1,
+      "why": "Normal users ki friend list chhoti hai (5,000 tak) — push cheap hai; celebrity par push = 10M writes, isliye wahan pull."
+    },
+    {
+      "q": "Fanout service friend list kahan se fetch karti hai?",
+      "options": [
+        "News feed cache se",
+        "Graph database se",
+        "Message queue se",
+        "Counter cache se"
+      ],
+      "answer": 1,
+      "why": "Friend/relationship data social graph ka kaam hai — graph database se aata hai, phir settings cache se filter hota hai."
+    },
+    {
+      "q": "Retrieval API ka endpoint kya hai?",
+      "options": [
+        "POST /v1/me/feed (content ke saath)",
+        "GET /v1/me/feed",
+        "DELETE /v1/me/feed",
+        "GET /v1/friends/feed"
+      ],
+      "answer": 1,
+      "why": "Feed padhna = GET /v1/me/feed (sirf auth_token); publish karna = POST /v1/me/feed (content + auth_token)."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a news feed system for 10M DAU where users can have up to 5,000 friends. Walk me through publishing and retrieval.",
+      "answer": "Do flows: **Publishing** — LB → web server (auth_token + rate limit) → post service (DB + cache mein likho) → fanout service → notification service. Fanout: friend list graph DB se, settings cache se muted filter, phir friend list + post ID **message queue** mein, workers queue se feed cache update karte hain (sirf `<post_id, user_id>` pairs, capped list). **Retrieval** — GET /v1/me/feed → news feed service post IDs news feed cache se leti hai, details content cache/DB se hydrate karti hai. Fanout mode: normal users push, celebrities pull (hybrid). Scale ke liye sharding + read replicas + stateless web tier + message queues; monitor QPS, latency, cache hit rate."
+    },
+    {
+      "q": "Fan-out on write vs fan-out on read — tradeoffs batao aur batao kahan hybrid use karoge.",
+      "answer": "**On write (push):** write time par har friend ke feed mein post ID daal dete hain — retrieval fast (precomputed), par write expensive: 5,000 friends = 5,000 writes per post, aur inactive friends par bhi kharcha. **On read (pull):** read time par merge karte hain — inactive/low-follower users par write bilkul nahi, par har feed request slow hoti hai (merge + sort). **Hybrid:** push default rakho; high-connection users (celebrities, jinke 10M followers) ke liye pull — unka ek post push karte hi 10M cache writes hoti. Ye number interviewer ko bolna hai: *1 post × 10M followers = 10M writes*."
+    },
+    {
+      "q": "Explain the cache architecture — kaunsi 5 layers hain aur kyun alag-alag?",
+      "answer": "1) **News Feed Cache** — post IDs, yani feed ki skeleton; sabse chhota aur hot. 2) **Content Cache** — post ka poora content, popular posts memory mein (hot cache). 3) **Social Graph Cache** — friend/relationship data, fanout aur feed building dono use karte hain. 4) **Action Cache** — likes, replies, shares ka state. 5) **Counter Cache** — like/reply/follower counts. Alag isliye: access pattern alag hai — feed IDs har baar chahiye par chhoti, content kabhi-kabhi chahiye par bhaari, counters bahut frequently update hote hain. Alag rakhne se hit rate badhta hai aur eviction policy har layer ki alag ho sakti hai."
+    },
+    {
+      "q": "How would you scale the database and monitor this system?",
+      "answer": "Database: **horizontal scaling + sharding** (user ID ke hisaab se posts aur feeds baanto), high-traffic read queries ke liye **read replicas** — reads writes se zyada hain isliye replicas se read load uthta hai. Web tier **stateless** rakho taaki load balancer ke peeche instances aani-jani kar sako. Requests evenly distribute karne ke liye **consistent hashing**, bursts ke liye **message queues** (publishing ↔ fanout ke beech buffer). Monitoring: **QPS**, **latency** (p99 feed read), aur **cache hit rate** — hit rate gira to cache size/policy theek karo, warna DB par load chala jayega. Cache miss aur queue depth bhi alert pe hona chahiye."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "celebrity-fanout-math",
+      "text": "100 celebrities hain, har ke 1M followers, har celebrity din mein 5 post karti hai. Agar sab push mode mein hota to total cache writes/day kitni hoti? Ab normal user (50 friends, 2 posts/day) ki writes se compare karo. Conclusion 1 line mein likho.",
+      "hint": "100 × 1M × 5 = ? aur 50 × 2 = ? — phir per-post writes compare karo."
+    },
+    {
+      "id": "choose-fanout-mode",
+      "text": "5 scenarios ke liye likho push / pull / hybrid aur 1-line reason: (a) normal user with 80 friends, (b) celebrity with 10M followers, (c) user jiske 200 friends hain par wo khud inactive hai, (d) group/community page jiske 500k followers, (e) naya user jiske 5 friends.",
+      "hint": "Socho: write time kitna mehnga hai vs read time kitna slow."
+    },
+    {
+      "id": "feed-cache-entry",
+      "text": "Ek user ki feed cache entry ka structure design karo: kya store hoga, cap kya hona chahiye (aur kyun), aur cap hit hone par kya hoga? Saath mein batao full post objects cache mein kyun nahi rakhte.",
+      "hint": "Lesson kehta hai pairs store karte hain aur configurable limit hoti hai."
+    },
+    {
+      "id": "read-path-miss",
+      "text": "User ki feed mein 20 post IDs hain — read path ka step-by-step likho: kaunsi 5 cache layers mein se kaun kab touch hoti hai, aur content cache miss hone par kya hota hai?",
+      "hint": "News feed cache (IDs) → content cache (details) → DB fallback."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "feed-cache-fanout",
+      "title": "Feed Cache — fanout with cap",
+      "brief": "`class FeedCache` banao: `constructor(cap)` — cap = ek user ki feed mein kitne recent post IDs rakhne hain. `fanout(postId, userIds)` — har user ke feed mein postId append karo, aur cap zyada ho jaye to **sabse purana post** hata do. `get(userId)` — us user ki post ID array return karo (order: purana → naya); user exist na karta ho to `[]`. Return array ko copy rakho — bahar se mutate na ho sake.",
+      "starterCode": "class FeedCache {\n  constructor(cap) {\n    this.cap = cap\n    this.feeds = new Map() // userId -> [postId, ...]\n  }\n\n  fanout(postId, userIds) {\n    // TODO: har user ke feed mein append + cap lagao (sabse purana nikalo)\n  }\n\n  get(userId) {\n    // TODO: copy return; missing user -> []\n  }\n}",
+      "tests": [
+        "const f = new FeedCache(3)\nf.fanout('p1', ['a'])\nf.fanout('p2', ['a'])\nassert.equal(f.get('a').join(','), 'p1,p2', 'append order: purana pehle, naya baad mein')",
+        "const f = new FeedCache(3)\nfor (const p of ['p1', 'p2', 'p3', 'p4', 'p5']) f.fanout(p, ['a'])\nassert.equal(f.get('a').join(','), 'p3,p4,p5', 'cap 3 — do sabse purane post nikal gaye')",
+        "const f = new FeedCache(3)\nf.fanout('p1', ['a', 'b'])\nassert.equal(f.get('b').join(','), 'p1', 'fanout har friend ke feed mein gaya')\nassert.equal(f.get('zz').length, 0, 'unknown user ki list khali hai')",
+        "const f = new FeedCache(3)\nf.fanout('p1', ['a'])\nconst snap = f.get('a')\nsnap.push('hack')\nassert.equal(f.get('a').length, 1, 'get copy return kare — bahar se mutate na ho')"
+      ],
+      "solution": "class FeedCache {\n  constructor(cap) {\n    this.cap = cap\n    this.feeds = new Map() // userId -> [postId, ...]\n  }\n\n  fanout(postId, userIds) {\n    for (const uid of userIds) {\n      if (!this.feeds.has(uid)) this.feeds.set(uid, [])\n      const list = this.feeds.get(uid)\n      list.push(postId)\n      // cap: sabse purana post nikal jaye — memory controlled\n      while (list.length > this.cap) list.shift()\n    }\n  }\n\n  get(userId) {\n    const list = this.feeds.get(userId)\n    return list ? [...list] : [] // copy — bahar wala code mutate na kar sake\n  }\n}"
+    },
+    {
+      "id": "merge-news-feed",
+      "title": "Read-time Feed Builder",
+      "brief": "`buildFeed(postLists, muted, limit)` likho. `postLists` = `[{ userId, posts: [{ id, ts }] }]` — har entry ek friend ki post list (apne aap naye pehle). Return: post IDs ki array **global reverse chronological** (ts descending) mein, `muted` (userIds array) wale friends ke posts chhod ke, duplicate `id` sirf ek baar, aur maximum `limit` items. Equal `ts` par jo entry pehle aayi wo pehle rahe.",
+      "starterCode": "function buildFeed(postLists, muted, limit) {\n  // TODO: 1) muted friends chhod do\n  // TODO: 2) sab posts merge + duplicate id hatao\n  // TODO: 3) ts descending sort, top `limit`\n  return []\n}",
+      "tests": [
+        "const feed = buildFeed([\n  { userId: 'a', posts: [{ id: 'p1', ts: 30 }, { id: 'p2', ts: 10 }] },\n  { userId: 'b', posts: [{ id: 'p3', ts: 20 }] }\n], [], 10)\nassert.equal(feed.join(','), 'p1,p3,p2', 'poore feed ka reverse chronological order')",
+        "const feed = buildFeed([{ userId: 'a', posts: [{ id: 'p1', ts: 5 }, { id: 'p2', ts: 4 }] }], ['a'], 10)\nassert.equal(feed.length, 0, 'muted friend ke posts feed mein nahi aane chahiye')",
+        "const feed = buildFeed([\n  { userId: 'a', posts: [{ id: 'p1', ts: 10 }] },\n  { userId: 'b', posts: [{ id: 'p1', ts: 10 }] }\n], [], 10)\nassert.equal(feed.length, 1, 'duplicate post ID sirf ek baar')",
+        "const feed = buildFeed([{ userId: 'a', posts: [{ id: 'p1', ts: 9 }, { id: 'p2', ts: 8 }, { id: 'p3', ts: 7 }] }], [], 2)\nassert.equal(feed.join(','), 'p1,p2', 'limit 2 — sabse naye 2 posts')"
+      ],
+      "solution": "function buildFeed(postLists, muted, limit) {\n  const mutedSet = new Set(muted)\n  const merged = []\n  const seen = new Set()\n  for (const entry of postLists) {\n    if (mutedSet.has(entry.userId)) continue // muted friend chhod do\n    for (const p of entry.posts) {\n      if (seen.has(p.id)) continue // ek hi post do list mein ho to ek hi baar\n      seen.add(p.id)\n      merged.push(p)\n    }\n  }\n  // reverse chronological — stable sort, isliye equal ts par input order bachta hai\n  merged.sort((a, b) => b.ts - a.ts)\n  return merged.slice(0, limit).map((p) => p.id)\n}"
+    }
+  ]
+}

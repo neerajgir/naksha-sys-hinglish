@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "sorted-set",
+      "title": "Sorted set — leaderboard ka core (JS mein)",
+      "note": "Redis sorted set ka simplified model: Map for score lookup + sorted array for ranking.",
+      "code": "class Leaderboard {\n  constructor() {\n    this.scores = new Map()  // userId -> score\n  }\n\n  incrBy(userId, points) {\n    const next = (this.scores.get(userId) ?? 0) + points\n    this.scores.set(userId, next)\n    return next\n  }\n\n  // sorted array par O(N log N) — real Redis skip list se O(log N) karta hai\n  ranking() {\n    return [...this.scores.entries()]\n      .sort((a, b) => b[1] - a[1])   // score desc\n      .map(([userId, score], i) => ({ userId, score, rank: i + 1 }))\n  }\n\n  top(n = 10) {\n    return this.ranking().slice(0, n)\n  }\n\n  rankOf(userId) {\n    return this.ranking().find((r) => r.userId === userId)?.rank ?? null\n  }\n\n  around(userId, k = 4) {\n    const board = this.ranking()\n    const idx = board.findIndex((r) => r.userId === userId)\n    if (idx === -1) return []\n    return board.slice(Math.max(0, idx - k), idx + k + 1)\n  }\n}\n\nconst lb = new Leaderboard()\nlb.incrBy('alice', 12543)\nlb.incrBy('bob', 11500)\nlb.top(10)\n"
+    },
+    {
+      "id": "skip-list",
+      "title": "Skip list — multi-level indexes",
+      "note": "Har node kuch levels par appear hota hai; search upar se neeche aata hai — ~O(log N).",
+      "code": "class SkipNode {\n  constructor(value, levels = 1) {\n    this.value = value\n    this.next = new Array(levels).fill(null)\n  }\n}\n\nclass SkipList {\n  constructor(maxLevel = 4) {\n    this.maxLevel = maxLevel\n    this.head = new SkipNode(-Infinity, maxLevel)\n    this.size = 0\n  }\n\n  // deterministic 'coin flip' — demo ke liye simple\n  randomLevel() {\n    let level = 1\n    while (Math.random() < 0.5 && level < this.maxLevel) level++\n    return level\n  }\n\n  insert(value) {\n    const update = new Array(this.maxLevel).fill(this.head)\n    let cur = this.head\n    // upar se neeche: har level par 'insert point' yaad karo\n    for (let i = this.maxLevel - 1; i >= 0; i--) {\n      while (cur.next[i] && cur.next[i].value < value) cur = cur.next[i]\n      update[i] = cur\n    }\n\n    const level = this.randomLevel()\n    const node = new SkipNode(value, level)\n    for (let i = 0; i < level; i++) {\n      node.next[i] = update[i].next[i]\n      update[i].next[i] = node\n    }\n    this.size++\n    return level\n  }\n\n  contains(value) {\n    let cur = this.head\n    for (let i = this.maxLevel - 1; i >= 0; i--) {\n      while (cur.next[i] && cur.next[i].value < value) cur = cur.next[i]\n    }\n    cur = cur.next[0]\n    return cur !== null && cur.value === value\n  }\n}\n\nconst list = new SkipList(4)\n;[5, 2, 9, 1, 7].forEach((v) => list.insert(v))\nlist.contains(7)  // true\nlist.contains(3)  // false\n"
+    },
+    {
+      "id": "range-shard-rank",
+      "title": "Range-sharded leaderboard — global rank",
+      "note": "Har shard ka apna sorted set; global rank = shard ke andar rank + higher shards ke counts.",
+      "code": "class RangeShardedLeaderboard {\n  constructor(ranges) {\n    // ranges: [{ min, max, data: Map }]\n    this.ranges = ranges\n  }\n\n  shardFor(score) {\n    return this.ranges.find((r) => score >= r.min && score <= r.max)\n  }\n\n  addScore(userId, points) {\n    for (const r of this.ranges) {\n      const cur = r.data.get(userId)\n      if (cur === undefined) continue\n      r.data.set(userId, cur + points)\n      return this\n    }\n    // naya user: zero se shuru\n    const shard = this.shardFor(0)\n    shard.data.set(userId, (shard.data.get(userId) ?? 0) + points)\n    return this\n  }\n\n  globalRank(userId) {\n    let base = 0\n    for (const r of [...this.ranges].reverse()) {\n      const entries = [...r.data.entries()].sort((a, b) => b[1] - a[1])\n      const idx = entries.findIndex(([id]) => id === userId)\n      if (idx !== -1) return base + idx + 1\n      base += entries.length\n    }\n    return null\n  }\n\n  top(n) {\n    const all = this.ranges.flatMap((r) => [...r.data.entries()])\n    return all.sort((a, b) => b[1] - a[1]).slice(0, n)\n  }\n}\n\nconst lb = new RangeShardedLeaderboard([\n  { min: 0, max: 499, data: new Map() },\n  { min: 500, max: 1000, data: new Map() },\n])\nlb.addScore('a', 100)\nlb.addScore('b', 600)\nlb.globalRank('a') // 2\n"
+    }
+  ]
+}

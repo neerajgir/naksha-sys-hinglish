@@ -1,0 +1,87 @@
+{
+  "quiz": [
+    {
+      "q": "Hotel booking mein double-booking kaise rokta hai?",
+      "options": ["Client-side check se", "Har night ki row par atomic check (reserved < capacity)", "Sirf room lock se", "Single-threaded server se"],
+      "answer": 1,
+      "why": "Per-night reserved_count update lock mein hota hai. Overlap dates ke liye har night check hota hai, race chala nahi karti."
+    },
+    {
+      "q": "Per-night model kyun better hai simple start/end availability flag se?",
+      "options": ["Faster hai", "Partial overlaps (checkout day etc.) efficient check hote hain", "Memory kam hai", "SQL nahi lagta"],
+      "answer": 1,
+      "why": "Reservation interval ko per-night rows mein todne se overlap check indexed (room_id, date) lookup ban jata hai; boundary nights sahi handle hoti hain."
+    },
+    {
+      "q": "reservationID kis liye hai?",
+      "options": ["User identity", "Idempotency key — retries double-book nahi karte", "Payment token", "Room type"],
+      "answer": 1,
+      "why": "Client-generated UUID same rahe to retry same result deta hai, naya reservation nahi banta."
+    },
+    {
+      "q": "Overbooking 10% ka matlab?",
+      "options": ["10% rooms extra banate hain", "Rooms se zyada reservations accept — no-show expectation par", "Price 10% badhao", "10% discounts"],
+      "answer": 1,
+      "why": "Hotels expect karte hain kuch guests cancel honge. Policy deliberate trade-off hai: revenue vs walk-in guests ko dusri jagah bhejna."
+    },
+    {
+      "q": "Daily reservations estimate (1M rooms, 70% occ, 3-day stay)?",
+      "options": ["3/day", "~240K/day (≈3 TPS)", "1M/day", "10K/day"],
+      "answer": 1,
+      "why": "1M × 0.7 / 3 ≈ 233K. Writes TPS low; design read/concurrency heavy hai."
+    },
+    {
+      "q": "Price snapshot kyun store karte hain?",
+      "options": ["Database space", "Reservation price booking-time price hona chahiye, current price nahi", "Tax ke liye", "Room type ke liye"],
+      "answer": 1,
+      "why": "Prices daily badalte hain. Booking ke waqt jo price dikha wahi charge hona chahiye — record store karo."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a hotel reservation system for a 5,000-hotel chain. Focus on preventing double booking.",
+      "answer": "Scope: 5000 hotels, 1M rooms, pay at booking, cancellations allowed, 10% overbooking, daily prices. Math: 70% occ, 3d stay → 240K reservations/day (~3 TPS), reads/room views ~100x via 3-step funnel. APIs: GET hotels/rooms, POST /reservations (idempotency UUID), DELETE cancel. Core design: per-(room, night) occupancy rows. Booking transaction: for each night SELECT FOR UPDATE → check reserved < capacity×(1+overbook) → increment → insert reservation with price snapshot → commit. Double-booking prevented by row locks. Cancel releases nights. Payment captured at booking; refund on cancel. Scaling: shard hotel_id; cache room search/details; price changes daily so snapshot."
+    },
+    {
+      "q": "Two users book the last room for overlapping dates at the same moment. Walk through the race and the fix.",
+      "answer": "Naive check-then-insert race hai: dono availability check pass karte hain, dono insert kar dete hain → double booking. Fix: per-(room,night) row lock transaction. Pehla tx FOR UPDATE aquires lock, count check aur increment commit karta hai. Dusra tx wait karta hai; lock milne par re-read karta hai — count full → reject (or overbook threshold check). Idempotency key retry par same reservation return karta hai. Deadlock avoid: nights sorted order mein lock karo."
+    },
+    {
+      "q": "How do you support 10% overbooking safely?",
+      "answer": "Capacity check threshold total_rooms × 1.1. Track expected no-show per hotel type (airport vs resort). Overbooked guests ko nearby partner hotel mein place karo compensation ke saath — walk policy. Ops dashboard: overbooked nights count, forecasted no-shows. Cancel/refund policy no-show rate ko affect karti hai. Alert jab predicted overbook breach high ho. Yeh business policy hai, sirf code nahi."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "overlap-case",
+      "text": "Room reserved Aug 10-12 (checkout 12th). Naya guest Aug 12-14 book kar sakta hai ya nahi? Nights model mein kaise dikhega?",
+      "hint": "Nights reserved: 10, 11. Checkout day 12 free — next guest raat 12 se."
+    },
+    {
+      "id": "tps-math",
+      "text": "1M rooms, 70% occupied, avg stay 3 days. Daily reservations aur TPS? Funnel 3 steps 10% conversion se page views per reservation?",
+      "hint": "240K/day. 3 reservations → 30 reservation-page → 300 room-detail views."
+    },
+    {
+      "id": "lock-order",
+      "text": "Do transactions overlapping dates par different order mein nights lock karein to deadlock kyun hota hai? Fix likho.",
+      "hint": "Hamesha date ascending order lock karo."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "room-nights",
+      "title": "Per-night availability manager",
+      "brief": "`RoomNights` banao: `reserve(roomId, startISO, endISO)` har night ka count 1 badhao (checkout hari free), `available(roomId, start, end, capacity)` har night capacity ke andar hai ya nahi, `release(...)` count kam.",
+      "starterCode": "class RoomNights {\n  constructor() { this.byRoom = new Map() }\n  nightsBetween(s, e) { /* TODO */ return [] }\n  available(roomId, s, e, capacity) { /* TODO */ return false }\n  reserve(roomId, s, e) { /* TODO */ }\n  release(roomId, s, e) { /* TODO */ }\n}",
+      "tests": [
+        "const r = new RoomNights()\nr.reserve('R1', '2026-08-10', '2026-08-12')\nassert.equal(r.available('R1', '2026-08-11', '2026-08-13', 1), false, '11th full hai')",
+        "const r = new RoomNights()\nr.reserve('R1', '2026-08-10', '2026-08-12')\nassert.equal(r.available('R1', '2026-08-12', '2026-08-13', 1), true, 'checkout day free')",
+        "const r = new RoomNights()\nassert.equal(r.available('R1', '2026-08-10', '2026-08-12', 1), true, 'khaali hai')",
+        "const r = new RoomNights()\nr.reserve('R1', '2026-08-10', '2026-08-12')\nr.release('R1', '2026-08-10', '2026-08-12')\nassert.equal(r.available('R1', '2026-08-11', '2026-08-12', 1), true, 'cancel ke baad free')",
+        "const r = new RoomNights()\nr.reserve('R1', '2026-08-10', '2026-08-11')\nassert.equal(r.available('R1', '2026-08-10', '2026-08-11', 2), true, 'capacity 2 me 1 reserve to available')"
+      ],
+      "solution": "class RoomNights {\n  constructor() { this.byRoom = new Map() }\n  nightsBetween(start, end) {\n    const out = []\n    for (let d = new Date(start); d < new Date(end); d.setDate(d.getDate() + 1)) out.push(d.toISOString().slice(0, 10))\n    return out\n  }\n  available(roomId, start, end, capacity) {\n    const nights = this.byRoom.get(roomId) ?? new Map()\n    return this.nightsBetween(start, end).every((d) => (nights.get(d) ?? 0) < capacity)\n  }\n  reserve(roomId, start, end) {\n    if (!this.byRoom.has(roomId)) this.byRoom.set(roomId, new Map())\n    const nights = this.byRoom.get(roomId)\n    for (const d of this.nightsBetween(start, end)) nights.set(d, (nights.get(d) ?? 0) + 1)\n  }\n  release(roomId, start, end) {\n    const nights = this.byRoom.get(roomId)\n    if (!nights) return\n    for (const d of this.nightsBetween(start, end)) nights.set(d, Math.max(0, (nights.get(d) ?? 0) - 1))\n  }\n}"
+    }
+  ]
+}

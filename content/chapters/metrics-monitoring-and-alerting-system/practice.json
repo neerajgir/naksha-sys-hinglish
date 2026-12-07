@@ -1,0 +1,99 @@
+{
+  "quiz": [
+    {
+      "q": "Metrics data model ka core unit kya hai?",
+      "options": ["Log line", "Time series point (name, tags, timestamp, value)", "SQL row", "JSON document"],
+      "answer": 1,
+      "why": "Har metric ek time series hai: naam + tag set identify karta hai, timestamp + value point hai."
+    },
+    {
+      "q": "Retention policy mein resolution kyun badalti hai?",
+      "options": ["Compression ke liye", "Purana data kam detail mein kaam karta hai — storage cost kam, rollup se", "23:59 cutoff ke liye", "Queries tez hone ke liye"],
+      "answer": 1,
+      "why": "7 din raw (1s), fir 1-min rollup 30 din, fir 1-hour rollup 1 saal. Detail recent ke liye rakhi jaati hai."
+    },
+    {
+      "q": "Write QPS estimate karne ka formula?",
+      "options": ["Users / 86400", "Machines × metrics per machine ÷ scrape interval", "Shards × replicas", "Queries per second"],
+      "answer": 1,
+      "why": "100K machines × 100 metrics har 10s = 1M points/sec. Ye pipeline ka sizing number hai."
+    },
+    {
+      "q": "Alert flapping kaise rokte hain?",
+      "options": ["Threshold kam karke", "Evaluation window + cooldown (e.g. 5 min lagatar breach ke baad fire)", "Sirf email bhejo", "Random restarts"],
+      "answer": 1,
+      "why": "Ek spike alert spam karta hai. ‘5 min >80%’ window aur cooldown se alert meaningful banta hai."
+    },
+    {
+      "q": "Edge aggregation ka fayda-nuksaan?",
+      "options": ["Sirf fayda", "Traffic kam, par raw drill-down details lost", "Storage double", "Queries slow"],
+      "answer": 1,
+      "why": "Local average bhejna pipeline traffic kam karta hai, lekin per-second granularity kho deta hai. 7-din raw retention se drill-down bacha rehta hai."
+    },
+    {
+      "q": "Time-series DB shard kis basis par karte hain?",
+      "options": ["Timestamp par", "Metric name/tags hash par", "User par", "Region par sirf"],
+      "answer": 1,
+      "why": "Name/tags hash se series partition hoti hai; timestamp segments andar sorted rehte hain."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a metrics monitoring system for 100K machines with 1-year retention. Walk through components and storage math.",
+      "answer": "Scope: infra metrics (CPU, memory, disk, RPS), internal use, 1000 pools × 100 machines, 100 metrics/machine, 1y retention. Math: 10M series, scrape 10s → 1M points/sec write. Components: (1) Collection — agent per machine (exporter/StatsD). (2) Transmission — push or pull scrape; regional collector tier batch/compress, edge aggregation optional (avg per minute first). (3) Storage — TSDB, time-partitioned segments, inverted index on tags; shard by metric hash. Retention rollups: raw 7d (1s), 1-min 30d, 1-hour 1y. (4) Query — PromQL-like language, aggregation by tags. (5) Alerting — rule engine evaluates query; window+cooldown anti-flap; channels email/PagerDuty/webhook/phone. (6) Viz dashboards. Trade-offs: edge aggregation kam traffic par drill-down limited; raw retention zyada cost."
+    },
+    {
+      "q": "How do you handle a sudden 10x spike in metric volume without losing critical alerts?",
+      "answer": "Bottleneck pehle identify: ingestion bandwidth aur storage write. Mitigation: (1) scrape interval adaptive karo (non-critical metrics 60s). (2) Edge aggregation: per-host 1-min rollup bhejo, raw local buffer 7d rakho. (3) Collector autoscale + Kafka buffer absorb spike. (4) Alerting path alag rakho: critical metrics fast-path pipeline se, non-critical deferred. (5) Backpressure: agents local disk buffer — server recover hone par replay. Monitoring pipeline khud metrics expose kare (ingest lag alert)."
+    },
+    {
+      "q": "Compare Prometheus-style pull vs agent-push for collection.",
+      "answer": "Pull (scrape): server targets config se dekh leta hai, dead target turant detect (up==0), firewall/NAT issues jab target private network mein ho. Push: agent server ko cannon bhejta hai, short-lived jobs ke liye better, lekin discovery server khud nahi karta — dead agent silent. Large infra mein hybrid common: containers pull, serverless/batch jobs pushgateway. Interview mein dono trade-offs bolo, ek choose karke reason do."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "qps-math",
+      "text": "100K machines, 100 metrics each, 10s scrape. (a) points/sec? (b) agar edge par 60s ka average bheja jaye to points/sec? (c) 1 point = 16 bytes (value+ts compressed) maan ke storage/day raw?",
+      "hint": "10M series / 10s = 1M pts/sec. 60s par /6."
+    },
+    {
+      "id": "rollup-design",
+      "text": "Series: cpu.load{host=h1} har second 50,70,90... 7 din raw, phir 1-min avg 30 din, phir 1-hour avg. 1 saal total storage ek series ke liye estimate karo (points count).",
+      "hint": "7d raw = 604800 points. 23d × 1440 min-points. 334d × 24 hour-points."
+    },
+    {
+      "id": "alert-rule",
+      "text": "Rule likho (pseudo): 'avg CPU across webserver pool > 85% for 5 min'. Batao: aggregate kyun, window kyun, cooldown kyun?",
+      "hint": "Single host spike pool problem nahi; short spike flap hota hai."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "rollup-avg",
+      "title": "Rollup points into buckets",
+      "brief": "`rollup(points, bucketMs)` banao. `points` = `[{t, v}]`. Har bucket ka average nikalo aur `[{t: bucketStart, v: avg}]` sorted by t return karo. Empty input par `[]`.",
+      "starterCode": "function rollup(points, bucketMs) {\n  // TODO: bucket map banao, avg nikalo\n  return []\n}",
+      "tests": [
+        "const out = rollup([{t: 0, v: 10}, {t: 1000, v: 20}], 2000)\nassert.equal(out.length, 1, 'ek bucket')\nassert.equal(out[0].v, 15, 'average 15')",
+        "const out = rollup([{t: 0, v: 10}, {t: 3000, v: 30}], 2000)\nassert.equal(out.length, 2, 'do buckets')",
+        "assert.equal(rollup([], 1000).length, 0, 'empty par empty')",
+        "const out = rollup([{t: 2500, v: 5}], 2000)\nassert.equal(out[0].t, 2000, 'bucket start floor hota hai')"
+      ],
+      "solution": "function rollup(points, bucketMs) {\n  const buckets = new Map()\n  for (const p of points) {\n    const b = Math.floor(p.t / bucketMs) * bucketMs\n    const cur = buckets.get(b) ?? { sum: 0, n: 0 }\n    cur.sum += p.v; cur.n++\n    buckets.set(b, cur)\n  }\n  return [...buckets.entries()]\n    .sort((a, b) => a[0] - b[0])\n    .map(([t, agg]) => ({ t, v: agg.sum / agg.n }))\n}"
+    },
+    {
+      "id": "window-sum",
+      "title": "Sum over time window",
+      "brief": "`sumInWindow(points, from, to)` banao jo `t` in [from, to] (inclusive) points ke `v` sum kare. Koi points nahi to 0.",
+      "starterCode": "function sumInWindow(points, from, to) {\n  // TODO: filter + reduce\n  return 0\n}",
+      "tests": [
+        "assert.equal(sumInWindow([{t:1,v:5},{t:2,v:7}], 0, 10), 12, 'dono andar')",
+        "assert.equal(sumInWindow([{t:1,v:5},{t:99,v:7}], 0, 10), 5, 'bahar wala exclude')",
+        "assert.equal(sumInWindow([], 0, 10), 0, 'empty zero')",
+        "assert.equal(sumInWindow([{t:10,v:3}], 10, 10), 3, 'boundary inclusive')"
+      ],
+      "solution": "function sumInWindow(points, from, to) {\n  return points.reduce((s, p) => (p.t >= from && p.t <= to ? s + p.v : s), 0)\n}"
+    }
+  ]
+}

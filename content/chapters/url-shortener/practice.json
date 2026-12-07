@@ -1,0 +1,140 @@
+{
+  "quiz": [
+    {
+      "q": "Marketing analytics wale links ke liye redirect kaunsa hona chahiye?",
+      "options": [
+        "301 — browser cache kar leta hai, service par load nahi",
+        "302 — har baar shortener service se guzarta hai, click data milta hai",
+        "303 — dono ka mix",
+        "200 OK — redirect ki koi zaroorat nahi"
+      ],
+      "answer": 1,
+      "why": "301 browser mein cache ho jata hai (aage ke clicks service dikhte hi nahi, analytics zero); 302 temporary hai — har redirect tumhare paas aata hai."
+    },
+    {
+      "q": "7-character ka base62 code kitne unique URLs support karta hai?",
+      "options": [
+        "62 × 7 = 434",
+        "2^7 = 128",
+        "62^7 ≈ 3.5 trillion",
+        "10^7 = 10 million"
+      ],
+      "answer": 2,
+      "why": "Har position par 62 options → 62^7 = 3,521,614,606,208 ≈ 3.5 trillion, aur requirement 365 billion hai — isliye 7 chars kaafi."
+    },
+    {
+      "q": "URL Shortening flow ka sahi order kya hai?",
+      "options": [
+        "Naya ID generate → base62 → store → phir purana check",
+        "Pehle check longURL already hai → nahi hai to unique ID → base62 → <id, shortURL, longURL> store",
+        "Pehle hash banao → collision resolve → phir ID generate → store",
+        "Cache clear → ID generate → store → dedupe"
+      ],
+      "answer": 1,
+      "why": "Sabse pehle dedupe (mil jaye to purana shortURL return) — tabhi 10:1 ratio enforce hota hai; naya ho to distributed ID generator + base62."
+    },
+    {
+      "q": "Base62 vs Hash + collision resolution — sahi statement kaunsi?",
+      "options": [
+        "Hash mein collision impossible hai",
+        "Base62 ko unique ID generator chahiye aur length ID ke saath badhti hai; hash fixed length deta hai par collision resolve karna padta hai",
+        "Base62 hamesha 7 characters deta hai",
+        "Hash approach mein rate limiting lagana mandatory hai"
+      ],
+      "answer": 1,
+      "why": "Yahi trade-off hai: base62 collision-free par variable length + ID generator dependency; hash fixed length par collision ka risk (suffix append/Bloom filter chahiye)."
+    },
+    {
+      "q": "10:1 read-to-write ratio wale system mein sabse pehla optimization kya hai?",
+      "options": [
+        "Write path ko optimize karo — wahi to zyada chal raha hai",
+        "Cache-first read path — zyadatar redirect cache se hi nikal jayein",
+        "Poora data bina limit ke memory mein daal do",
+        "Reads ko rok kar writes ko batch karo"
+      ],
+      "answer": 1,
+      "why": "Reads zyada hain (≈12K QPS vs ≈1.2K writes), isliye pehle cache → miss par DB. Writes itne kam hain ki wo seedhe DB le lete hain."
+    },
+    {
+      "q": "100 million URLs/day ≈ average kitne writes/sec hain?",
+      "options": [
+        "≈1,157/sec",
+        "≈11,570/sec",
+        "≈4,167/sec",
+        "≈100,000/sec"
+      ],
+      "answer": 0,
+      "why": "100,000,000 ÷ 86,400 ≈ 1,157 writes/sec; 11,570 woh reads hain (10:1 ratio), aur 4,167 ghante-wala average hai jo second mein galat convert hua."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a URL shortener like TinyURL. Walk me through the APIs, key generation, data model and scaling.",
+      "answer": "Requirements: 100M URLs/day ≈ 1.2K writes/sec, 10:1 read → ~12K QPS, 365B records ≈ 365 TB over 10 years. APIs: POST /api/v1/data/shorten {longUrl} → shortURL, aur GET /api/v1/shortUrl → longURL redirect. Key generation: default base62 — distributed unique ID generator (snowflake/auto-incr) lo aur 62 base mein convert; 62^7 = 3.5 trillion combos, collision zero. Alternative hash-based fixed 7 chars, par collision resolution chahiye (suffix/Bloom filter). Data model: id (PK), shortURL (indexed), longURL. Shortening flow: pehle longURL ka dedupe check → naya ho to ID → base62 → store. Redirect flow: cache-first, miss par DB. Scale: stateless web tier + load balancer, DB sharding/replication, per-IP rate limiter. Redirect type: 301 agar caching enough, 302 agar analytics chahiye."
+    },
+    {
+      "q": "301 vs 302 — which would you choose for a marketing campaign link tracker, and why?",
+      "answer": "302 (temporary) choose karunga. Reason: 301 browser permanently cache kar leta hai — pehle click ke baad browser seedhe longURL par jaata hai, tumhara shortener service hit hi nahi hota, to click count, referrer, timestamp — kuch nahi milega. Marketing campaign ko to yahi data chahiye — conversions, source, geography. 302 har redirect ko tumhare service se hokar guzarta hai, isliye analytics pipeline sab record kar leti hai. Cost: thoda zyada server load per repeat click — par 10:1 read ratio ke saath wo load cache absorb kar lega. Reverse case bolo: agar permanent non-trackable links chahiye (jaise docs ka stable URL) to 301 — server load zero."
+    },
+    {
+      "q": "Compare the two approaches for generating short codes: base62 conversion vs hash + collision resolution.",
+      "answer": "Base62: unique ID lo aur 62 base mein convert — collision impossible kyunki ID unique hai; 7 chars = 3.5 trillion combos. Drawbacks: length fixed nahi (ID badhta to code kabhi kabhi badhta), unique ID generator dependency, aur sequential ID se agla code guess ho sakta hai (security — leap/random ID use karo). Hash + resolution: long URL ko CRC32/MD5/SHA-1 karo, pehle 7 chars lo — fixed length, koi ID generator nahi. Par collision ho sakta hai: solution = recursively predefined suffix append karna (expensive) ya Bloom filter se fast check. Default: base62 (humara paas ID generator already hai, collision khatam), hash tab jab fixed length non-negotiable ho."
+    },
+    {
+      "q": "We need to store 365 billion records in ~365 TB with a 10:1 read ratio. What does that imply for the architecture?",
+      "answer": "Pehle per-record math: 365 TB ÷ 365B ≈ 1 KB per record — 7-char shortURL + aam 200-byte longURL + index overhead ke liye comfortable. Storage scale par: 365 TB ek machine par nahi — ~10 TB shards mein baant kar 37 shards, replication 3 rakhoge to ≈111 nodes; web tier stateless rakho taaki scale horizontal ho. Read ratio ka matlab: write path simple rakho (seedhe DB, dedupe check), optimization read path par — cache-first lookup, kyunki ~12K reads/sec mein se zyadatar popular codes cache mein honge. Analytics clicks ko write path se alag pipeline mein bhejo (async), warna redirect latency kharab hogi. HA: DB replication + fault tolerance — redirect down ho to links dead ho jayenge."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "storage-math",
+      "text": "(a) 365 billion records = 365 TB — per record average kitna? Agar average longURL 200 bytes hai aur shortURL 7 bytes, to baaki bytes kahan ja rahe hain (index/overhead) — 1 KB kaam karta hai ya nahi? (b) 365 TB ko 10 TB wale shards mein baanto aur har shard 3 replicas rakho — kitne shards aur kitne total nodes chahiye?",
+      "hint": "(a) 365 × 10^12 ÷ 365 × 10^9 = ? bytes; (b) 365 ÷ 10, phir × 3."
+    },
+    {
+      "id": "code-length",
+      "text": "62^6 aur 62^7 calculate karo (approx). 10 saal ka data 365 billion records hai: (a) 6-char codes mein fit hoga? (b) 7-char mein? (c) Agar daily 100M new URLs 50 saal chalti rahen (total kitne?) — ab kitne chars chahiye? Ye number hi hai jo '7-char kaafi hai' wale claim ko justify karta hai.",
+      "hint": "62^5 = 916,132,832 — usse 62 aur 62 se multiply karte jao."
+    },
+    {
+      "id": "dedupe-write-path",
+      "text": "Decide karo: kya har shorten request par pehle DB mein longURL ka check karna chahiye? Pros/cons likho (dedupe benefit vs write path latency), aur phir ek simple cache layer ka flow 3 lines mein batao jo har request ko DB tak na pahunchne de. Note karo ye cache 10:1 ratio ko kaise affect karta hai.",
+      "hint": "Popular long URLs baar-baar aati hain — unka mapping cache mein?"
+    },
+    {
+      "id": "read-capacity",
+      "text": "Redirect path ~11,600 reads/sec hai. Agar cache hit rate 90% hai to DB par kitne reads/sec aayenge? Ab socho: agar hum 301 use karein to repeat visitors par ye number kaise girta hai, aur 302 par kyun nahi girta? Dono ka impact numbers ke saath batao.",
+      "hint": "11,600 × 0.10 = DB load; browser cache ka matlab server hit hi nahi."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "base62-codec",
+      "title": "Base62 Encode/Decode",
+      "brief": "Do functions likho: `base62Encode(n)` — non-negative integer (number ya BigInt) ko base62 string mein badle alphabet `0-9a-zA-Z` ke saath; `0` ke liye string `'0'` return karo. `base62Decode(str)` — string ko wapas **number** mein convert karo. Verify: `base62Encode(2009215674938) === 'zn9edcu'` aur `base62Encode(62) === '10'`. Koi import nahi.",
+      "starterCode": "const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'\n\nfunction base62Encode(n) {\n  // TODO: 62 ka division loop — har step mein ALPHABET[remainder] aage jodo; 0 → '0'\n}\n\nfunction base62Decode(str) {\n  // TODO: har character ka ALPHABET index × 62^position — number return karo\n}",
+      "tests": [
+        "assert.equal(base62Encode(0), '0', 'zero ka code \"0\" hota hai (khali string nahi)')",
+        "assert.equal(base62Encode(61), 'Z', '61 = alphabet ka aakhri character Z')\nassert.equal(base62Encode(62), '10', '62 = pehla 2-char code (ek digit overflow)')",
+        "assert.equal(base62Encode(2009215674938), 'zn9edcu', 'lesson wala example: 13 digits → 7 chars')",
+        "assert.equal(base62Decode('zn9edcu'), 2009215674938, 'decode karke wapas original ID')\nassert.equal(base62Decode(base62Encode(987654321)), 987654321, 'round trip chalna chahiye')",
+        "const c = base62Encode(123456789012345)\nassert(/^[0-9a-zA-Z]+$/.test(c), 'sirf base62 characters — koi +,/,= nahi')"
+      ],
+      "solution": "const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'\n\nfunction base62Encode(n) {\n  let x = typeof n === 'bigint' ? n : BigInt(n)\n  if (x < 0n) throw new Error('negative number nahi')\n  if (x === 0n) return '0'\n  let out = ''\n  while (x > 0n) {\n    out = ALPHABET[Number(x % 62n)] + out   // remainder → character, aage prepend\n    x /= 62n\n  }\n  return out\n}\n\nfunction base62Decode(str) {\n  let n = 0n\n  for (const ch of str) {\n    const idx = ALPHABET.indexOf(ch)\n    if (idx === -1) throw new Error('base62 mein nahi hai: ' + ch)\n    n = n * 62n + BigInt(idx)   // positional: n = n × base + digit\n  }\n  return Number(n)\n}"
+    },
+    {
+      "id": "shortener-service",
+      "title": "Shortener Service — dedupe + redirect",
+      "brief": "`class Shortener` implement karo: `constructor()`, `shorten(longUrl)` aur `resolve(shortCode)`. Rules: (1) pehli baar unique ID (diya hua `nextId` counter) banao aur usko `toBase62` se short code mein convert karo; (2) **same longUrl dobara aaye to wahi purana code return** (dedupe); (3) alag longURLs ke alag codes; (4) `resolve(code)` wapas longURL de, aur unknown code par `null`. Neeche `toBase62` helper diya hua hai — use kar sakte ho.",
+      "starterCode": "function toBase62(n) {\n  const A = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'\n  let x = n, out = ''\n  while (x > 0) { out = A[x % 62] + out; x = Math.floor(x / 62) }\n  return out || '0'\n}\n\nclass Shortener {\n  constructor() {\n    this.nextId = 1\n    // TODO: long→short aur short→long dono maps\n  }\n\n  shorten(longUrl) {\n    // TODO: dedupe check → naya ID → toBase62 → store → code return\n  }\n\n  resolve(shortCode) {\n    // TODO: mapping hai to longURL, warna null\n  }\n}",
+      "tests": [
+        "const s = new Shortener()\nconst c = s.shorten('https://example.com/very/long/path')\nassert(typeof c === 'string' && c.length > 0, 'short code non-empty string honi chahiye')\nassert(/^[0-9a-zA-Z]+$/.test(c), 'code sirf base62 characters ka bana hai')",
+        "const s = new Shortener()\nconst a = s.shorten('https://example.com/x')\nconst b = s.shorten('https://example.com/x')\nassert.equal(a, b, 'dedupe: same longURL = same short code')",
+        "const s = new Shortener()\nconst a = s.shorten('https://example.com/x')\nconst b = s.shorten('https://example.com/y')\nassert(a !== b, 'alag longURLs ke alag codes hone chahiye')",
+        "const s = new Shortener()\nconst c = s.shorten('https://example.com/x')\nassert.equal(s.resolve(c), 'https://example.com/x', 'redirect: code se wapas longURL milna chahiye')",
+        "const s = new Shortener()\nassert.equal(s.resolve('koiBhiCode'), null, 'unknown code par null — undefined nahi')"
+      ],
+      "solution": "function toBase62(n) {\n  const A = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'\n  let x = n, out = ''\n  while (x > 0) { out = A[x % 62] + out; x = Math.floor(x / 62) }\n  return out || '0'\n}\n\nclass Shortener {\n  constructor() {\n    this.nextId = 1\n    this.byLong = new Map()   // longURL → code (dedupe)\n    this.byShort = new Map()  // code → longURL (redirect)\n  }\n\n  shorten(longUrl) {\n    // step 1: pehle se hai to purana code — isliye write path ka extra DB check bachta hai\n    if (this.byLong.has(longUrl)) return this.byLong.get(longUrl)\n\n    const code = toBase62(this.nextId++)   // unique ID → base62\n    this.byLong.set(longUrl, code)\n    this.byShort.set(code, longUrl)\n    return code\n  }\n\n  resolve(shortCode) {\n    return this.byShort.get(shortCode) ?? null   // unknown = null\n  }\n}"
+    }
+  ]
+}

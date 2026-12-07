@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "double-entry-ledger",
+      "title": "Double-entry ledger — balance = sum of entries",
+      "note": "Har transfer do entries: debit side −, credit side +. Total hamesha zero sum.",
+      "code": "class Ledger {\n  constructor() { this.entries = [] } // { account, amount } amount signed\n\n  transfer(from, to, amount, txId) {\n    this.entries.push({ account: from, amount: -amount, txId })\n    this.entries.push({ account: to, amount: amount, txId })\n  }\n\n  balance(account) {\n    return this.entries\n      .filter((e) => e.account === account)\n      .reduce((s, e) => s + e.amount, 0)\n  }\n\n  isBalanced() {\n    return this.entries.reduce((s, e) => s + e.amount, 0) === 0\n  }\n}\n\nconst l = new Ledger()\nl.transfer('buyer', 'platform', 100, 'tx1')\nl.transfer('platform', 'seller', 97, 'tx2')\nl.transfer('platform', 'fees', 3, 'tx3')\nl.balance('seller') // 97\nl.isBalanced() // true\n"
+    },
+    {
+      "id": "saga-compensation",
+      "title": "Saga — local tx + compensation",
+      "note": "Step fail ho to ulta compensate. TCC mein ye try/confirm/cancel hota hai.",
+      "code": "async function runSaga(steps) {\n  const done = []\n  for (const step of steps) {\n    try {\n      await step.action()\n      done.push(step)\n    } catch (e) {\n      // reverse order mein compensate\n      for (const s of done.reverse()) {\n        if (s.compensate) await s.compensate()\n      }\n      throw e\n    }\n  }\n  return 'ok'\n}\n\n// mini wallet transfer saga\nconst bal = { A: 100, B: 0 }\nconst transfer = [\n  { action: async () => { bal.A -= 30 }, compensate: async () => { bal.A += 30 } },\n  { action: async () => { throw new Error('credit fail') }, compensate: async () => { bal.B -= 30 } },\n]\nrunSaga(transfer).catch(() => console.log('compensated, A =', bal.A)) // A = 100\n"
+    },
+    {
+      "id": "order-book",
+      "title": "Price-time priority order book (simple)",
+      "note": "Per price level FIFO queue. Best bid/ask cross ho to maker price par match.",
+      "code": "function matchBook(book, order) {\n  // book: { bids: Map(price->[{id,qty}]), asks: Map(price->[{id,qty}]) }\n  const trades = []\n  if (order.side === 'buy') {\n    const prices = [...book.asks.keys()].sort((a, b) => a - b)\n    for (const price of prices) {\n      if (order.qty <= 0) break\n      if (price > order.price) break  // limit exceeded\n      const queue = book.asks.get(price)\n      while (queue.length && order.qty > 0) {\n        const resting = queue[0]\n        const filled = Math.min(order.qty, resting.qty)\n        trades.push({ price, qty: filled, maker: resting.id, taker: order.id })\n        order.qty -= filled; resting.qty -= filled\n        if (resting.qty === 0) queue.shift()\n      }\n    }\n  }\n  return { trades, remaining: order.qty }\n}\n\nconst book = { bids: new Map(), asks: new Map([[100, [{ id: 's1', qty: 10 }]]]) }\nmatchBook(book, { id: 'b1', side: 'buy', price: 100, qty: 4 })\n// [{ price: 100, qty: 4, maker: 's1', taker: 'b1' }], remaining 0\n"
+    }
+  ]
+}

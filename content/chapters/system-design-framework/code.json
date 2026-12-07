@@ -1,0 +1,28 @@
+{
+  "snippets": [
+    {
+      "id": "question-bank",
+      "title": "Step 1 — clarifying questions ka question bank",
+      "note": "Har problem type ke liye ready questions — blank hone se pehle yahi se 2–3 sawaal utha lo.",
+      "code": "const QUESTION_BANK = {\n  newsFeed: [\n    'Kya ye mobile app hai, web app, ya dono?',\n    'Ek user ke kitne friends ho sakte hain?',\n    'Feed mein images/videos bhi aayenge?',\n    'Feed reverse chronological order mein sorted hai?'\n  ],\n  urlShortener: [\n    'Kitne URLs per month shorten honge?',\n    'Custom short links chahiye ya sirf generated?',\n    'Links kitne saal tak live rahenge?'\n  ],\n  chat: [\n    'Kitne concurrent users handle karne hain?',\n    'Message delivery ka guarantee chahiye (exactly once)?',\n    'Group chats bhi hongi ya 1:1?'\n  ]\n}\n\nfunction openWith(type) {\n  const list = QUESTION_BANK[type] || []\n  // pehle 3 sawaal = scope set karne ke liye kaafi\n  return list.slice(0, 3)\n}\n\nopenWith('newsFeed') // 3 sharp questions — interviewer ko tera process dikhta hai\n"
+    },
+    {
+      "id": "step-checklist",
+      "title": "4-step checklist — kab kahan ho iska track",
+      "note": "Framework ke 4 steps ka status board, taaki pata chale abhi Step 3 par ho ya wrap-up time aa gaya hai.",
+      "code": "class StepChecklist {\n  constructor() {\n    this.steps = [\n      { name: '1. Problem + scope', done: false },\n      { name: '2. High-level design + buy-in', done: false },\n      { name: '3. Deep dive', done: false },\n      { name: '4. Wrap-up', done: false }\n    ]\n  }\n\n  mark(index) {\n    if (this.steps[index]) this.steps[index].done = true\n  }\n\n  current() {\n    // pehla pending step yahi tera \"abhi kahan hona chahiye\" batata hai\n    return this.steps.find(s => !s.done) || null\n  }\n\n  report() {\n    return this.steps.map(s => `${s.done ? '[x]' : '[ ]'} ${s.name}`).join('\\n')\n  }\n}\n\nconst plan = new StepChecklist()\nplan.mark(0)\nplan.current().name // '2. High-level design + buy-in'\n"
+    },
+    {
+      "id": "bottleneck-log",
+      "title": "Bottleneck log — deep dive aur wrap-up dono ke liye",
+      "note": "Design ki kamzori + uska fix ek jagah likho, wrap-up mein isi se 'scaling strategy' wala answer nikalta hai.",
+      "code": "class BottleneckLog {\n  constructor() {\n    this.items = []\n  }\n\n  add(component, issue, mitigation) {\n    this.items.push({ component, issue, mitigation })\n  }\n\n  summary() {\n    // wrap-up ke liye 1-line recap: problem → fix\n    return this.items.map(i => `${i.component}: ${i.issue} → ${i.mitigation}`)\n  }\n}\n\nconst log = new BottleneckLog()\nlog.add('DB', 'hot feed par read QPS 50k+', 'Redis cache + fan-out on write')\nlog.add('API', 'single point of failure', 'load balancer + stateless servers')\nlog.summary() // ['DB: hot feed par read QPS 50k+ → Redis cache + fan-out on write', ...]\n"
+    },
+    {
+      "id": "wrapup-recap",
+      "title": "Wrap-up recap — decisions + trade-offs ek line mein",
+      "note": "Aakhri 3 minute: major decisions aur unke trade-offs bullets mein — interviewer ko yahi yaad rehta hai.",
+      "code": "const DECISIONS = [\n  { decision: 'Feed: fan-out on write (post hi feed mein copy)', tradeoff: 'celebrity accounts par write load heavy' },\n  { decision: 'Hot data: Redis cache', tradeoff: 'stale data ~5s tak dikh sakti hai' },\n  { decision: 'Feed storage: sharding by user_id', tradeoff: 'cross-shard join ab mushkil' }\n]\n\nfunction recap(list) {\n  return list.map(d => `- ${d.decision} (trade-off: ${d.tradeoff})`)\n}\n\nrecap(DECISIONS).join('\\n')\n// har decision ke saath uska dard bhi — ye senior-level wrap-up hai\n"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "quiz": [
+    {
+      "q": "Ad-click aggregation mein event time vs processing time kyun important hai?",
+      "options": ["Sirf logging ke liye", "Late events sahi minute bucket mein jaane chahiye — billing accuracy", "Latency kam karne ke liye", "Storage kam karne ke liye"],
+      "answer": 1,
+      "why": "Delayed event agar processing time par bucket hua to galat minute mein count hoga. Event timestamp se bucket banao."
+    },
+    {
+      "q": "Duplicate events kaise rok sakte hain?",
+      "options": ["Timestamps sort karke", "Unique event_id + dedup store (Redis/bloom), idempotent counting", "Rate limit karke", "Ad_id hash karke"],
+      "answer": 1,
+      "why": "Event-level idempotency key se retry dupes count nahi hote. Money involved hai isliye correctness first."
+    },
+    {
+      "q": "Micro-batch vs streaming ka is system mein tradeoff?",
+      "options": ["Micro-batch hamesha worse hai", "Few-minute latency billing ke liye OK hai — micro-batch simpler, streaming realtime bidding ke liye", "Streaming storage kam karta hai", "Dono identical"],
+      "answer": 1,
+      "why": "Billing latency minutes acceptable hai; RTB <1s chahiye to streaming. Requirement differentiate karo."
+    },
+    {
+      "q": "Hot ad (viral) skew ka solution?",
+      "options": ["Ad hata do", "Key salting — ad_id ke saath random suffix, baad mein merge", "Window badao", "Kafka band karo"],
+      "answer": 1,
+      "why": "Ek ad saara traffic ek partition par le aata hai. Salting load baant deta hai, results merge kar loge."
+    },
+    {
+      "q": "Grace period kis liye hai?",
+      "options": ["Server restart ke liye", "Late events ko window close hone se pehle accept karne ke liye watermark", "Dedup ke liye", "Compression ke liye"],
+      "answer": 1,
+      "why": "Watermark + grace: events expected lateness tak accept, uske baad side-output/audit."
+    },
+    {
+      "q": "Peak click QPS estimate?",
+      "options": ["1K", "10K average, 50K peak (5x)", "1M", "100"],
+      "answer": 1,
+      "why": "1B clicks/day ÷ 86400 ≈ 11.6K, peak 5x = 50K. Daily storage 100GB raw (0.1KB × 1B)."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design an ad-click aggregation system for 1B clicks/day. Cover latency, dedup, and correctness.",
+      "answer": "Numbers: 1B clicks/day, ~12K avg QPS, 50K peak, 0.1KB/event → 100GB/day raw, 3TB/month. APIs: GET /ads/{ad_id}/aggregated_count (from,to,filter), GET /ads/popular_ads (top N). Pipeline: events → Kafka (partition by ad_id) → streaming/micro-batch aggregator (tumbling 1-min windows) → dedup (event_id idempotent incr) → counter store (Redis per-ad per-minute buckets, TTL). Late events: event-time bucketing + watermark grace period (2 min), beyond → audit side output. Dedup correctness money ke liye critical. Hot ad salting. Scaling: partitions parallel; aggregator checkpoint RocksDB; replay safe idempotency se. Daily reconciliation raw vs aggregated count."
+    },
+    {
+      "q": "How do you handle very late and duplicate events without double counting billing?",
+      "answer": "Dedup: har event mein client-generated event_id (UUID). Aggregator incr se pehle dedup store (Redis SETNX / bloom + DB fallback) check — pehle dekha hai to skip. Late events: event-time bucket so event sahi minute mein jaata hai chahe processing late ho. Grace period ke andar accept; beyond watermark → dead-letter side stream for reconciliation; counts manually adjust. Idempotent consumer ensures replay double counts nahi karega. Billing ke liye daily raw recount audit: aggregate vs raw sum diff alert."
+    },
+    {
+      "q": "Top-100 popular ads every minute — how to compute efficiently at scale?",
+      "answer": "Per-minute bucket counters sorted set mein rakho (Redis ZSET per minute bucket) — INCRBY ad score. Top-100 query: ZREVRANGE bucket 0 99. Storage: 2M ads × per-minute bucket heavy — sirf top candidates tracking (SpaceSaving/heavy hitters sketch) ya per-shard sorted merge. Retention short (7d) isliye feasible. Filter dimensions (country) multiplied — unfiltered global top-K separate, filtered per-country separate buckets sirf popular slices par. Salting hot ads top-K merge par."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "qps-math",
+      "text": "1B clicks/day: (a) avg QPS, (b) peak 5x QPS, (c) daily raw storage agar event 0.1KB, (d) monthly?",
+      "hint": "1B/86400 ≈ 11.6K. 0.1KB × 1B = 100GB/day."
+    },
+    {
+      "id": "late-event",
+      "text": "Event ts=10:01, processing ts=10:20 (network delay 19 min). Bucket kaunsa hona chahiye aur grace period 2 min ho to kya hoga?",
+      "hint": "Event-time bucket = 10:01 (billing sahi). Grace ke baad side output."
+    },
+    {
+      "id": "hot-ad",
+      "text": "Ek ad ko 40% clicks mil rahe hain. Partition skew solve karne ke 2 tareeke likho, ordering impact ke saath.",
+      "hint": "Ad_id salting vs dedicated partition."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "bucket-counter",
+      "title": "Bucket counter with windows",
+      "brief": "`BucketCounter` banao: `incr(adId, ts)` event-time bucket (60s default) mein count badhao. `countInWindow(adId, fromBucket, toBucket)` range sum. `topK(bucket, k)` us bucket ke top-k ads `{adId, count}` desc return kare.",
+      "starterCode": "class BucketCounter {\n  constructor() { this.counts = new Map() }\n  incr(adId, ts) { /* TODO */ }\n  countInWindow(adId, fromBucket, toBucket) { /* TODO */ return 0 }\n  topK(bucket, k = 100) { /* TODO */ return [] }\n}",
+      "tests": [
+        "const c = new BucketCounter()\nc.incr('ad1', 1000); c.incr('ad1', 2000)\nassert.equal(c.countInWindow('ad1', 0, 0), 2, 'dono ek bucket')",
+        "const c = new BucketCounter()\nc.incr('ad1', 1000); c.incr('ad1', 70000)\nassert.equal(c.countInWindow('ad1', 0, 0), 1, 'pehle bucket mein 1')",
+        "const c = new BucketCounter()\nc.incr('ad1', 1000); c.incr('ad1', 2000); c.incr('ad2', 1500)\nconst top = c.topK(0, 1)\nassert.equal(top[0].adId, 'ad1', 'top ad1')",
+        "const c = new BucketCounter()\nassert.equal(c.countInWindow('none', 0, 120000), 0, 'missing ad zero')",
+        "const c = new BucketCounter()\nc.incr('ad1', 61000)\nassert.equal(c.countInWindow('ad1', 60000, 60000), 1, 'event-time bucket 60000')"
+      ],
+      "solution": "class BucketCounter {\n  constructor() { this.counts = new Map() }\n  incr(adId, ts) {\n    const b = Math.floor(ts / 60000) * 60000\n    const key = adId + ':' + b\n    this.counts.set(key, (this.counts.get(key) ?? 0) + 1)\n  }\n  countInWindow(adId, fromBucket, toBucket) {\n    let total = 0\n    for (let b = fromBucket; b <= toBucket; b += 60000) total += this.counts.get(adId + ':' + b) ?? 0\n    return total\n  }\n  topK(bucket, k = 100) {\n    return [...this.counts.entries()]\n      .filter(([key]) => key.endsWith(':' + bucket))\n      .map(([key, n]) => ({ adId: key.split(':')[0], count: n }))\n      .sort((a, b) => b.count - a.count)\n      .slice(0, k)\n  }\n}"
+    },
+    {
+      "id": "dedup-counter",
+      "title": "Idempotent event counter (dedup)",
+      "brief": "`DedupCounter` banao: `add(eventId, adId)` — pehli baar eventId aaye to ad count badhao aur `true`; duplicate par kuch nahi aur `false`. `count(adId)` current count.",
+      "starterCode": "class DedupCounter {\n  constructor() { this.seen = new Set(); this.counts = new Map() }\n  add(eventId, adId) { /* TODO */ return false }\n  count(adId) { return this.counts.get(adId) ?? 0 }\n}",
+      "tests": [
+        "const c = new DedupCounter()\nassert.equal(c.add('e1', 'ad1'), true, 'pehli baar accepted')",
+        "const c = new DedupCounter()\nc.add('e1', 'ad1')\nassert.equal(c.add('e1', 'ad1'), false, 'duplicate rejected')",
+        "const c = new DedupCounter()\nc.add('e1', 'ad1'); c.add('e1', 'ad1')\nassert.equal(c.count('ad1'), 1, 'double count nahi')",
+        "const c = new DedupCounter()\nc.add('e1', 'ad1'); c.add('e2', 'ad1')\nassert.equal(c.count('ad1'), 2, 'alag events count')"
+      ],
+      "solution": "class DedupCounter {\n  constructor() { this.seen = new Set(); this.counts = new Map() }\n  add(eventId, adId) {\n    if (this.seen.has(eventId)) return false\n    this.seen.add(eventId)\n    this.counts.set(adId, (this.counts.get(adId) ?? 0) + 1)\n    return true\n  }\n  count(adId) { return this.counts.get(adId) ?? 0 }\n}"
+    }
+  ]
+}

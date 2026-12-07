@@ -1,0 +1,138 @@
+{
+  "quiz": [
+    {
+      "q": "Transcoding complete hone ke baad YouTube system parallel mein kya karta hai?",
+      "options": [
+        "Metadata DB update aur user notification — bas, CDN baad mein",
+        "Transcoded videos transcoded storage/CDN mein jaati hain AUR completion queue se metadata + notification chalti hai",
+        "Video dobara original storage par upload hoti hai",
+        "Client ko naya upload link bheja jaata hai"
+      ],
+      "answer": 1,
+      "why": "Lesson ke steps [3a] aur [3b] explicitly parallel hain — CDN distribution aur completion-queue handlers (metadata + notify) ek saath chalte hain."
+    },
+    {
+      "q": "Video transcoding ko DAG (Directed Acyclic Graph) mein model karne ka main fayda kya hai?",
+      "options": [
+        "Memory bachane ke liye — graph chhota rehta hai",
+        "Ek time par sirf ek task chal sakta hai, order fix rehta hai",
+        "Independent tasks (encodings, thumbnail, watermark) parallel chal sakte hain",
+        "DAG se video ka size automatically reduce ho jaata hai"
+      ],
+      "answer": 2,
+      "why": "Linear pipeline sabko serial kar deti; DAG mein thumbnail ko encode ka wait nahi — scheduler stages banake maximum parallelism nikaalta hai."
+    },
+    {
+      "q": "Video streaming (playback) kahan se serve hoti hai?",
+      "options": [
+        "API servers se",
+        "Original storage (raw uploaded video) se",
+        "CDN edge servers se, taaki latency minimum rahe",
+        "Transcoding servers se"
+      ],
+      "answer": 2,
+      "why": "API server sirf control plane hai (upload/metadata); data plane CDN hai — edge server par hi video stream hota hai."
+    },
+    {
+      "q": "Pre-signed URLs ka kaya kaam hai?",
+      "options": [
+        "Video ko automatically compress karna",
+        "Sirf authorized clients ko upload allow karna — public upload URL nahi",
+        "CDN cache invalidate karna",
+        "User ka login session verify karna"
+      ],
+      "answer": 1,
+      "why": "Upload endpoint public rakhna risk hai; pre-signed URL ek limited, signed link hai jo sirf authenticated client ko upload karne deta hai (safety optimization)."
+    },
+    {
+      "q": "150,000 USD/day wala CDN bill kam karne ka sahi tareeka?",
+      "options": [
+        "Har video pehle se sabhi resolutions mein CDN par pre-load kar do",
+        "Sirf popular videos CDN par, rare videos on-demand encode karke origin se serve karo",
+        "Sab videos hamesha original storage se stream karo",
+        "CDN ke bajaye har user ko peer-to-peer upload karwa do"
+      ],
+      "answer": 1,
+      "why": "Lesson ke cost optimizations: popular-on-CDN, on-demand encoding for rare videos, regional distribution, custom CDN + ISP partnerships — baaki options bill badhaate hain."
+    },
+    {
+      "q": "User jab 'quality 360p → 1080p' change karta hai to system kaise handle karta hai?",
+      "options": [
+        "Video dobara transcoding server par jaati hai aur wait karta hai",
+        "Client alag encoding stream (DASH/HLS ke multiple renditions) par switch kar leta hai",
+        "Server poori video quality upgrade karke naya URL deta hai",
+        "Quality change sirf web par chalta hai, mobile par nahi"
+      ],
+      "answer": 1,
+      "why": "DASH/HLS jaise protocols multiple renditions ek saath serve karte hain — transcoding pehle se ho chuki hai, client sirf stream switch karta hai."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Walk me through how a 500 MB video upload flows through your YouTube design, from client press to playback-ready.",
+      "answer": "Step 1: client do cheezein parallel bhejta hai — video blob original storage mein, metadata (name, size, format) API server ke through metadata DB mein. Step 2: storage par pahunchte hi transcoding DAG ban-ta hai — preprocessor GOP alignment par split karke stages deta hai. Step 3: scheduler + resource manager (task/worker/running queues) workers allocate karta hai; encodings, thumbnail, watermark parallel chalte hain. Step 4: complete hote hi do parallel cheezein — transcoded videos CDN par distribute, aur completion queue se metadata status update + user notify. Step 5: playback CDN edge se DASH/HLS stream hoti hai. Retry ke liye GOPs temporary storage mein rehte hain."
+    },
+    {
+      "q": "Why is transcoding modeled as a DAG instead of a linear pipeline? How would the scheduler exploit that?",
+      "answer": "Kyunki saare tasks dependent nahi hain — 720p encode ko 1080p ka wait nahi, thumbnail ko kisi encoding ka wait nahi. Linear pipeline ye sab serial kar deti, 3-4x zyada time lagta. Scheduler DAG ko stages mein todta hai: Stage 1 split (video/audio/metadata), Stage 2 parallel encodings + thumbnail, Stage 3 watermark + packaging — har stage ke andar tasks ek saath workers par jaate hain. Independent branches maximum parallelism dete hain, aur agar ek branch fail ho toh baaki branches apna kaam poora kar sakti hain."
+    },
+    {
+      "q": "How do you keep streaming latency and infrastructure cost under control at 5 billion views per day?",
+      "answer": "Latency: playback hamesha CDN edge se — user ke nazdeek POP par cached, origin sirf miss par. Cost: (1) sirf popular videos CDN par, rare ones origin se on-demand encode, (2) region ke hisaab se distribution — jahan demand wahan copy, (3) custom CDN + ISP tie-ups se bandwidth rates kam, (4) API servers cheap control-plane rakho kyunki heavy lifting CDN kar raha hai. Numerically: 0.3GB × 5 videos × 5M users = $150k/day — har saving percentage direct margin hai. Monitoring mein rejected cache-miss % aur p99 startup latency track karta hoon."
+    },
+    {
+      "q": "A transcoding job fails midway. What is your failure-handling strategy?",
+      "answer": "Pehle classify: recoverable (transient worker crash, network, resource allocation fail) vs non-recoverable (malformed/corrupt source video). Recoverable ke liye preprocessor ne GOPs + metadata temporary storage mein save kiye hain — isi se retry hota hai, exponential backoff ke saath max attempts tak; uske baad job dead-letter list mein alert ke saath. Non-recoverable par processing rok ke clear error code return karte hain — retry bekar CPU kha jayega. System-wide: queue depth aur failure rate monitor karo, worker pool autoscale karo, aur completion queue at-least-once hai isliye handlers idempotent hone chahiye."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "cdn-cost-math",
+      "text": "Lesson ke numbers se calculate karo: (a) 5M DAU × 5 videos × 0.3 GB × $0.02/GB = ? (b) Agar DAU 10M ho jaye par CDN rate $0.015/GB ho jaye to bill kitna? (c) Popular-on-CDN strategy se agar 40% CDN traffic bach jaye to naya bill?",
+      "hint": "(a) 7.5M GB × $0.02 — baaki multiplication hai, unit check karte raho."
+    },
+    {
+      "id": "upload-flow-sequence",
+      "text": "Upload flow ke steps apne words mein 6 lines likho — kya client parallel mein bhejta hai, transcoding kab shuru hoti hai, aur complete hone par [3a]/[3b] kya karte hain. Phir batao kaun sa step user ko 'video ready' notification deta hai.",
+      "hint": "Do parallel pairs hain — pehla upload+metadata, doosra CDN-distribute+completion-queue."
+    },
+    {
+      "id": "dag-stage-planning",
+      "text": "Ek 4K video ke liye transcoding DAG ke stages likho: split → (1080p, 720p, 480p encodes, audio encode, thumbnail) → watermark → package. Har stage mein likho kaunse tasks parallel chalenge aur kaunsa task unhein block kar raha hai.",
+      "hint": "Watermark ko sirf 1080p encode chahiye — baaki encodes uska wait nahi karte."
+    },
+    {
+      "id": "optimization-mapping",
+      "text": "Char scenarios ke liye bolo kaunsi optimization lagti hai (speed / safety / cost) aur kyun: (a) 1 GB video unreliable connection par, (b) koi banda raw bucket par direct upload karne ki koshish kare, (c) 90-day-old video jise koi nahi dekhta, (d) India ke users ko US se stream aana.",
+      "hint": "Chunked resumable upload, pre-signed URL, on-demand encode, regionalized distribution."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "dag-scheduler-stages",
+      "title": "DAG Scheduler — stages banao",
+      "brief": "`scheduleStages(dag)` function likho. `dag` ek object hai jahan har key = task ID, value = uske dependencies ki array (jo tasks pehle complete hone chahiye). Return karo array of stages — har stage ek array hai us stage mein parallel chalne wale task IDs ki (jahan tasks pehle mile, wahi order). Ek task tabhi aayega jab uske saare dependencies already previous stages mein ho chuke. Cycle ho toh `throw new Error('DAG mein cycle hai')`.",
+      "starterCode": "function scheduleStages(dag) {\n  // TODO: har task ka indegree count karo\n  // TODO: roots (indegree 0) se shuru karke level-by-level stages banao\n  // TODO: agar kuch tasks reh gaye (cycle) toh error throw karo\n  return []\n}",
+      "tests": [
+        "const r = scheduleStages({ a: [] })\nassert.equal(JSON.stringify(r), JSON.stringify([['a']]), 'single root = ek hi stage')",
+        "const r = scheduleStages({ split: [], 'video-1080p': ['split'], 'audio-encode': ['split'], package: ['video-1080p', 'audio-encode'] })\nassert.equal(r.length, 3, 'teen stages chahiye')\nassert.equal(r[1].length, 2, 'encode aur audio parallel stage mein')\nassert.equal(r[2][0], 'package', 'last stage = packaging')",
+        "const r = scheduleStages({ b: ['a'], a: [] })\nassert.equal(JSON.stringify(r), JSON.stringify([['a'], ['b']]), 'a root hai, b uske baad — dependency order')",
+        "let threw = false\ntry { scheduleStages({ x: ['y'], y: ['x'] }) } catch (e) { threw = true; assert(e.message.includes('cycle'), 'cycle wala error message aana chahiye') }\nassert(threw, 'cycle detect honi chahiye — infinite loop nahi chalna chahiye')"
+      ],
+      "solution": "function scheduleStages(dag) {\n  const indeg = {}, dependents = {}\n  for (const t in dag) indeg[t] = 0\n  for (const t in dag) {\n    for (const d of dag[t]) {\n      if (!(d in indeg)) throw new Error('unknown dependency: ' + d)\n      indeg[t]++\n      ;(dependents[d] = dependents[d] || []).push(t)\n    }\n  }\n  const stages = []\n  let current = Object.keys(dag).filter(t => indeg[t] === 0) // jinke deps poori\n  let placed = 0\n  while (current.length) {\n    stages.push(current.slice())   // ek stage = parallel batch\n    placed += current.length\n    const next = []\n    for (const t of current) {\n      for (const dep of dependents[t] || []) {\n        indeg[dep]--\n        if (indeg[dep] === 0) next.push(dep)  // saare deps puri = agli stage\n      }\n    }\n    current = next\n  }\n  if (placed !== Object.keys(dag).length) throw new Error('DAG mein cycle hai')\n  return stages\n}"
+    },
+    {
+      "id": "upload-chunk-planner",
+      "title": "Resumable Upload — chunk planner",
+      "brief": "`planUpload(fileSize, chunkSize, alreadyDone)` likho — `alreadyDone` wo chunk indices hain jo connection cut hone se pehle server par pahunch chuke the. Return object `{ total, pending }`: `total` = `Math.ceil(fileSize / chunkSize)` chunks, `pending` = ascending order mein wo indices jo abhi bhi baaki hain. Chunk ka index `floor(offset / chunkSize)` hota hai.",
+      "starterCode": "function planUpload(fileSize, chunkSize, alreadyDone) {\n  // TODO: total chunks nikaalo (Math.ceil)\n  // TODO: alreadyDone mein jo nahi hai wo pending list mein, ascending order\n  return { total: 0, pending: [] }\n}",
+      "tests": [
+        "const r = planUpload(1024, 256, [])\nassert.equal(r.total, 4, '1024 / 256 = 4 chunks')\nassert.equal(JSON.stringify(r.pending), JSON.stringify([0,1,2,3]), 'fresh upload = sab pending')",
+        "const r = planUpload(1000, 300, [0, 2])\nassert.equal(r.total, 4, '1000 / 300 = 3.33 → ceil 4 chunks')\nassert.equal(JSON.stringify(r.pending), JSON.stringify([1,3]), 'jo already gaye unko chhod ke baaki pending')",
+        "const r = planUpload(1024, 256, [0, 1, 2, 3])\nassert.equal(r.pending.length, 0, 'sab chunks already done = kuch nahi bhejna')",
+        "const r = planUpload(10, 4, [])\nassert.equal(r.total, 3, 'last chunk chhota hota hai — 2 + 2 + 2 nahi, ceil(10/4)=3')\nassert.equal(r.pending[r.pending.length - 1], 2, 'last index = total - 1')"
+      ],
+      "solution": "function planUpload(fileSize, chunkSize, alreadyDone) {\n  const total = Math.ceil(fileSize / chunkSize)\n  const done = new Set(alreadyDone)\n  const pending = []\n  for (let i = 0; i < total; i++) {\n    if (!done.has(i)) pending.push(i)   // resumable: sirf yahi dobara\n  }\n  return { total, pending }\n}"
+    }
+  ]
+}

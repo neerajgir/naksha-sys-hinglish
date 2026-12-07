@@ -1,0 +1,16 @@
+{
+  "snippets": [
+    {
+      "id": "bucket-counter",
+      "title": "Event-time bucket counter",
+      "note": "Bucket event timestamp se banta hai, processing time se nahi — late events sahi minute mein jaate hain.",
+      "code": "class BucketCounter {\n  constructor() { this.counts = new Map() }\n\n  incr(adId, ts) {\n    const b = Math.floor(ts / 60000) * 60000\n    const key = adId + ':' + b\n    this.counts.set(key, (this.counts.get(key) ?? 0) + 1)\n  }\n\n  countInWindow(adId, fromBucket, toBucket) {\n    let total = 0\n    for (let b = fromBucket; b <= toBucket; b += 60000) total += this.counts.get(adId + ':' + b) ?? 0\n    return total\n  }\n\n  topK(bucket, k = 100) {\n    return [...this.counts.entries()]\n      .filter(([key]) => key.endsWith(':' + bucket))\n      .map(([key, n]) => ({ adId: key.split(':')[0], count: n }))\n      .sort((a, b) => b.count - a.count)\n      .slice(0, k)\n  }\n}\n\nconst c = new BucketCounter()\nc.incr('ad1', 1000)\nc.incr('ad1', 70000) // late event but event-time bucket 60000\nc.countInWindow('ad1', 0, 60000) // 2\nc.topK(0) // [{ adId: 'ad1', count: 1 }]\n"
+    },
+    {
+      "id": "dedup-counter",
+      "title": "Idempotent dedup counter",
+      "note": "event_id pehle dekha hai to skip. Bina iske duplicate billing double-count karega.",
+      "code": "class DedupCounter {\n  constructor() {\n    this.seen = new Set()\n    this.counts = new Map()\n  }\n\n  add(eventId, adId) {\n    if (this.seen.has(eventId)) return false\n    this.seen.add(eventId)\n    this.counts.set(adId, (this.counts.get(adId) ?? 0) + 1)\n    return true\n  }\n\n  count(adId) { return this.counts.get(adId) ?? 0 }\n}\n\nconst c = new DedupCounter()\nc.add('e1', 'ad1') // true\nc.add('e1', 'ad1') // false — duplicate\nc.count('ad1') // 1\n"
+    }
+  ]
+}

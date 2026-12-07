@@ -1,0 +1,28 @@
+{
+  "snippets": [
+    {
+      "id": "snowflake-id-generator",
+      "title": "Snowflake ID — 64-bit layout (BigInt)",
+      "note": "41 timestamp + 5 DC + 5 machine + 12 sequence = bina coordination ke unique aur time-sortable IDs.",
+      "code": "class SnowflakeIdGenerator {\n  constructor({ epoch = 1288834974657, datacenterId = 0, machineId = 0, now = () => Date.now() } = {}) {\n    this.epoch = BigInt(epoch)              // custom epoch (Twitter: Nov 2010)\n    this.datacenterId = BigInt(datacenterId) // 5 bits → 0..31\n    this.machineId = BigInt(machineId)       // 5 bits → 0..31\n    this.now = now\n    this.sequence = 0n\n    this.lastStamp = -1n\n  }\n\n  nextId() {\n    let t = BigInt(this.now())\n    // clock peeche gaya (NTP skew) to pichhle time par hi ruko — pehle wali ID se chhoti kabhi nahi\n    if (t < this.lastStamp) t = this.lastStamp\n\n    if (t === this.lastStamp) {\n      this.sequence += 1n   // isi millisecond ki agli ID\n      // 4096 IDs/ms = limit — uske baad next millisecond ka wait\n      if (this.sequence > 4095n) throw new Error('sequence limit: next ms ka wait karo')\n    } else {\n      this.sequence = 0n     // naya millisecond — sequence reset\n    }\n    this.lastStamp = t\n\n    const ts = t - this.epoch\n    // bit packing: sign(1) | timestamp(41) | dc(5) | machine(5) | sequence(12)\n    return (ts << 22n) | (this.datacenterId << 17n) | (this.machineId << 12n) | this.sequence\n  }\n}\n\nconst gen = new SnowflakeIdGenerator({ epoch: 0, datacenterId: 1, machineId: 7, now: () => 1000 })\ngen.nextId()   // BigInt — timestamp ke high bits, phir dc/machine, phir sequence\n"
+    },
+    {
+      "id": "snowflake-decode",
+      "title": "Snowflake ID decode — id se info nikalo",
+      "note": "64-bit ko wapas tod do — timestamp, datacenter, machine aur sequence mil jayenge (interview mein layout prove karne ke liye).",
+      "code": "function decodeSnowflake(id, epoch = 1288834974657) {\n  const v = BigInt(id)\n  return {\n    timestamp: Number((v >> 22n) + BigInt(epoch)),  // original epoch wali ms\n    datacenterId: Number((v >> 17n) & 31n),          // 5 bits mask\n    machineId: Number((v >> 12n) & 31n),              // 5 bits mask\n    sequence: Number(v & 4095n),                      // 12 bits mask\n    signBit: Number(v >> 63n)                         // hamesha 0\n  }\n}\n\n// ID banate waqt jo values daali thin, wahi wapas mil jayengi\ndecodeSnowflake((1000n << 22n) | (1n << 17n) | (7n << 12n) | 5n, 0)\n// { timestamp: 1000, datacenterId: 1, machineId: 7, sequence: 5, signBit: 0 }\n"
+    },
+    {
+      "id": "multi-master-step-ids",
+      "title": "Multi-Master — step increment wala tareeka",
+      "note": "Har server ko auto_increment ka step k milta hai — unique to hain par time order kabhi nahi pakki.",
+      "code": "// Multi-master: DB auto_increment mein step de do — server 1: 1,4,7.. server 2: 2,5,8..\nclass MultiMasterIds {\n  constructor(start, step) {\n    this.next = start   // is server ki pehli ID\n    this.step = step\n  }\n\n  nextId() {\n    const id = this.next\n    this.next += this.step   // agla number step se\n    return id\n  }\n}\n\nconst s1 = new MultiMasterIds(1, 3)\nconst s2 = new MultiMasterIds(2, 3)\nconst s3 = new MultiMasterIds(3, 3)\n\nconst all = [...Array(3)].flatMap(() => [s1.nextId(), s2.nextId(), s3.nextId()])\n// [1, 2, 3, 4, 5, 6, 7, 8, 9] — unique, par s1 ki 4 aur s2 ki 5 ka order\n// call-time se decide nahi hota: yahi drawback — IDs time se guaranteed increase nahi karti\n"
+    },
+    {
+      "id": "uuid-v4",
+      "title": "UUID — bina coordination ke 128-bit",
+      "note": "Scale to mast hai par 64-bit todta hai aur time se sortable nahi — isliye snowflake bana.",
+      "code": "// UUID v4: har server khud bana leta hai, koi lock/coordination nahi\nfunction uuidV4() {\n  // browser/Node dono mein built-in — koi import ya npm package nahi\n  return globalThis.crypto.randomUUID()\n}\n\nuuidV4()\n// 'f47ac10b-58cc-4372-a567-0e02b2c3d479' jaisi 128-bit string\n\n// Drawbacks (yahi interview points hain):\n// 1) 36 characters ≈ 128 bits — 64-bit requirement todta hai\n// 2) Random hai — isliye time se sortable nahi, range query ka koi matlab nahi\n// 3) Primary key mein index size 2x — insert bhi thoda mehnga\nconst ids = new Set(Array.from({ length: 100000 }, uuidV4))\nids.size  // 100000 — duplicate ka chance practically zero, par order ka koi sense nahi\n"
+    }
+  ]
+}

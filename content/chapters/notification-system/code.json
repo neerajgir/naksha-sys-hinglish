@@ -1,0 +1,34 @@
+{
+  "snippets": [
+    {
+      "id": "notification-router",
+      "title": "Channel Router — kis provider ko bhejna hai",
+      "note": "Har channel ka apna third-party provider — router validation ke saath decide karta hai notification kahan jaayegi.",
+      "code": "// Har channel ka apna third-party provider — router sirf mapping dekhaata hai\nconst PROVIDERS = {\n  push_ios: 'APNS',\n  push_android: 'FCM',\n  sms: 'Twilio',\n  email: 'SendGrid'\n}\n\nfunction routeNotification(n) {\n  const provider = PROVIDERS[n.channel]\n  if (!provider) return { ok: false, reason: 'unknown channel' }\n\n  // basic validation — notification server isi step par karta hai\n  if (n.channel === 'email' && !String(n.to).includes('@')) {\n    return { ok: false, reason: 'invalid email' }\n  }\n  if (n.channel === 'sms' && !/^\\d{10}$/.test(String(n.to))) {\n    return { ok: false, reason: 'invalid phone' }\n  }\n  return { ok: true, provider, to: n.to, template: n.template }\n}\n\nrouteNotification({ channel: 'push_ios', to: 'device-token-abc', template: 'order_shipped' })\n// { ok: true, provider: 'APNS', to: 'device-token-abc', template: 'order_shipped' }"
+    },
+    {
+      "id": "event-id-dedup",
+      "title": "Event ID Dedup — duplicate notification rokna",
+      "note": "Event ID pehle se dekha hua hai to discard — service ke retry se duplicate kabhi nahi jayega.",
+      "code": "class Deduper {\n  constructor(maxSize = 10000) {\n    this.seen = new Set()\n    this.maxSize = maxSize // memory bounded — 10k se zyada ho to purane hata do\n  }\n\n  // true = pehle dekh chuke ho → event discard\n  isDuplicate(eventId) {\n    if (this.seen.has(eventId)) return true\n    this.seen.add(eventId)\n    if (this.seen.size > this.maxSize) {\n      const oldest = this.seen.values().next().value\n      this.seen.delete(oldest)\n    }\n    return false\n  }\n}\n\nconst d = new Deduper(100)\nd.isDuplicate('evt_1') // false — pehli baar, send karo\nd.isDuplicate('evt_1') // true  — duplicate, mat bhejo"
+    },
+    {
+      "id": "queue-worker-batch",
+      "title": "Message Queue + Worker — spike buffer",
+      "note": "Queue hi buffer hai: burst aaye to events andar bharte jayen, workers thodi-thodi der mein batch bhejte jayen.",
+      "code": "class NotificationQueue {\n  constructor() { this.items = [] }\n  push(event) { this.items.push(event) }\n  get size() { return this.items.length }\n}\n\n// Worker batch nikal kar third-party ko bhejta hai\nfunction processBatch(queue, send, batchSize = 100) {\n  const sent = []\n  for (let i = 0; i < batchSize && queue.size > 0; i++) {\n    const event = queue.items.shift()\n    if (send(event)) sent.push(event)\n    else queue.push(event) // fail → wapas queue end par, retry kabhi nahi chhodte\n  }\n  return sent\n}\n\nconst q = new NotificationQueue()\nq.push({ id: 'e1', channel: 'email', to: 'a@b.com' })\nprocessBatch(q, (e) => e.to.includes('@'), 10) // ['e1'] — ek hi event, 1 batch mein"
+    },
+    {
+      "id": "opt-out-filter",
+      "title": "Opt-out Filter — settings table check",
+      "note": "User ne channel band kar rakha hai to send se pehle hi filter — settings table ka data yahan aata hai.",
+      "code": "// Settings table ka data: userId -> { channel -> enabled? }\nfunction canSend(settings, userId, channel) {\n  const prefs = settings[userId]\n  if (!prefs) return true // user ne kuch band nahi kiya = default on\n  return prefs[channel] !== false\n}\n\nfunction filterRecipients(users, channel, settings) {\n  return users.filter((u) => canSend(settings, u.id, channel))\n}\n\nconst settings = { u1: { sms: false, push: true } }\nfilterRecipients([{ id: 'u1' }, { id: 'u2' }], 'sms', settings)\n// [{ id: 'u2' }] — u1 ne SMS opt-out kiya, u2 ko ja sakta hai"
+    },
+    {
+      "id": "retry-backoff",
+      "title": "Retry with Exponential Backoff",
+      "note": "Third-party fail ho to retry — delay har baar double, par max attempts ke baad chhod do.",
+      "code": "class RetryPolicy {\n  constructor(maxAttempts = 3, baseDelayMs = 1000) {\n    this.maxAttempts = maxAttempts\n    this.baseDelayMs = baseDelayMs\n  }\n\n  // exponential backoff: 1s -> 2s -> 4s ... (yahan sirf calculate hota hai, timer nahi)\n  delayFor(attempt) {\n    return this.baseDelayMs * 2 ** (attempt - 1)\n  }\n\n  shouldRetry(attempt) {\n    return attempt < this.maxAttempts\n  }\n}\n\nconst p = new RetryPolicy(3, 1000)\np.delayFor(1)      // 1000ms — pehli retry 1 sec baad\np.delayFor(2)      // 2000ms — dusri retry 2 sec baad\np.shouldRetry(3)   // false — attempts khatam, event ko dead-letter mein bhejo"
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "quiz": [
+    {
+      "q": "Matching engine ka primary data structure kya hai?",
+      "options": [
+        "Hash map of users",
+        "Per-symbol price-time priority order book (price levels + FIFO queues)",
+        "SQL table ORDER BY",
+        "Bloom filter"
+      ],
+      "answer": 1,
+      "why": "Har symbol ki book: price levels par ordered, har level FIFO. Best bid/ask cross par maker price par match."
+    },
+    {
+      "q": "Trade kis price par execute hota hai?",
+      "options": [
+        "Taker price",
+        "Maker (resting order) price",
+        "Average",
+        "Last traded price"
+      ],
+      "answer": 1,
+      "why": "Price-time priority: resting order ki price par trade hota hai — fairness rule."
+    },
+    {
+      "q": "Event sourcing exchange mein kyun?",
+      "options": [
+        "Storage kam",
+        "Deterministic replay — audit, recovery, same book rebuild",
+        "Latency",
+        "Backup"
+      ],
+      "answer": 1,
+      "why": "Har order event sequence-numbered log mein. State = fold. Standby replay karke leader ban sakta hai; regulator audit same path se."
+    },
+    {
+      "q": "Order place karne se pehle funds check kyun?",
+      "options": [
+        "Speed",
+        "Naked orders rokna — buy ke liye cash hold, sell ke liye shares hold",
+        "KYC ke liye",
+        "Fees ke liye"
+      ],
+      "answer": 1,
+      "why": "Pending orders ke funds withheld rehte hain warna user paise bina bids laga sakta hai."
+    },
+    {
+      "q": "Peak QPS estimate (1B orders, 6.5h trading)?",
+      "options": [
+        "43K",
+        "215K peak (5x avg 43K)",
+        "1M",
+        "4.3K"
+      ],
+      "answer": 1,
+      "why": "1B ÷ (6.5×3600) ≈ 43K avg; peak 5x = 215K. Open par volume spike hota hai."
+    },
+    {
+      "q": "L1/L2/L3 market data farq?",
+      "options": [
+        "Same data",
+        "L1 best bid/ask; L2 depth levels; L3 per-order queue full book",
+        "L3 sirf institutional",
+        "Dono same counters"
+      ],
+      "answer": 1,
+      "why": "Teeno tiers depth badhate hain: best → levels → har order queue position."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a stock exchange matching engine for 100 symbols, 1B orders/day.",
+      "answer": "Scope: stocks only, limit orders place/cancel, normal hours, tens of thousands concurrent, ~100 symbols, billions orders/day, risk checks (per-user daily share limit), wallet funds hold. Math: 1B/(6.5h) ≈ 43K QPS avg, peak 215K, market open spike. Non-functional: 99.99% availability, fault tolerance + fast recovery, p99 latency ms-level, security/KYC/DDoS. Design: per-symbol matching engine single-threaded (deterministic, lock-free hot path). Order book price-time priority: Map price→FIFO queue + ordered price index (skip list/tree); best bid ≥ best ask → trade at maker price, partial fills remainder rests. Event sourcing: sequenced append-only event log; engine state = fold; standby replay catch-up; leader failover. Risk: funds hold pre-trade, compliance limits. Market data: L1/L2/L3 feeds; delta updates via multicast (fairness); colocation near exchange."
+    },
+    {
+      "q": "How do you guarantee deterministic recovery after an engine crash mid-trade?",
+      "answer": "Engine deterministic state machine hai inputs (events) par. Har order event ko WAL mein sequence number ke saath persist karo matching se PEHLE (write-ahead). Crash ho to: last persisted sequence tak replay karo — book exactly wahi state hoga, koi trade aadhi nahi kyunki trade event bhi log mein hai. Standby replica continuous replay rakhta hai; leader fail par sequence gap check karke resume. Client orders idempotent IDs se: already-processed sequence par duplicate ignore."
+    },
+    {
+      "q": "How does market-data publishing stay fair and fast for thousands of subscribers?",
+      "answer": "Delta feed: sirf changed price levels publish karo (full book snapshot join ke liye periodically). Multicast UDP: ek packet sab subscribers ko same time par — fairness by network design. Sequence numbers har update par; gap ho to client snapshot resync mange. Colocation: subscriber servers exchange ke paas — light-time advantage sab ke liye equal. TCP feeds backup slow consumers ke liye. Bandwidth delta se orders of magnitude kam vs full book broadcast."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "qps-math",
+      "text": "1B orders/day, 6.5 trading hours. Avg QPS? Peak 5x? Agar har order event 200 bytes, bandwidth/day avg?",
+      "hint": "1B/23400 ≈ 43K avg QPS. Bandwidth: 43K × 200B ≈ 8.6MB/s → ~200GB/day."
+    },
+    {
+      "id": "match-trace",
+      "text": "Book: asks 100×10 (s1), 101×5 (s2). Buy limit 101 qty 12 aata hai. Trades likho (price, qty, maker) aur remaining book.",
+      "hint": "Maker price par: 100 par 10, phir 101 par 2. Remaining ask 101×3."
+    },
+    {
+      "id": "recovery-design",
+      "text": "Engine crash trades ke beech. Sequence WAL design se recovery steps likho — kaunsa event pehle persist hoga?",
+      "hint": "OrderReceived (seq) persist → match → TradeExecuted persist per trade."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "order-book",
+      "title": "Simple price-time order book",
+      "brief": "`matchBook(book, order)` — book `{asks: Map(price->queue)}` sirf asks ke liye buy matching: order.qty fill karo, har trade `{price, qty, maker, taker}` return karo, resting qty update karo, `{trades, remaining}` return. Limit price respect karo.",
+      "starterCode": "function matchBook(book, order) {\n  const trades = []\n  // TODO: asks ascending iterate, limit check, FIFO fill\n  return { trades, remaining: order.qty }\n}",
+      "tests": [
+        "const book = { asks: new Map([[100, [{ id: 's1', qty: 10 }]]]) }\nconst res = matchBook(book, { id: 'b1', side: 'buy', price: 100, qty: 4 })\nassert.equal(res.trades.length, 1, 'ek trade')\nassert.equal(res.trades[0].qty, 4, '4 fill hue')",
+        "const book = { asks: new Map([[100, [{ id: 's1', qty: 10 }]]]) }\nconst res = matchBook(book, { id: 'b1', side: 'buy', price: 100, qty: 4 })\nassert.equal(res.remaining, 0, 'poori fill')",
+        "const book = { asks: new Map([[100, [{ id: 's1', qty: 10 }]]]) }\nconst res = matchBook(book, { id: 'b1', side: 'buy', price: 100, qty: 15 })\nassert.equal(res.remaining, 5, '5 remaining')\nassert.equal(res.trades[0].price, 100, 'maker price')",
+        "const book = { asks: new Map([[101, [{ id: 's1', qty: 10 }]]]) }\nconst res = matchBook(book, { id: 'b1', side: 'buy', price: 100, qty: 4 })\nassert.equal(res.trades.length, 0, 'limit se upar ask match nahi')",
+        "const book = { asks: new Map([[100, [{ id: 's1', qty: 3 }]], [101, [{ id: 's2', qty: 10 }]]]) }\nconst res = matchBook(book, { id: 'b1', side: 'buy', price: 101, qty: 8 })\nassert.equal(res.trades.length, 2, 'do levels match')\nassert.equal(res.trades[1].price, 101, 'dusri trade 101 par')"
+      ],
+      "solution": "function matchBook(book, order) {\n  const trades = []\n  let remaining = order.qty\n  if (order.side === 'buy') {\n    const prices = [...book.asks.keys()].sort((a, b) => a - b)\n    for (const price of prices) {\n      if (remaining <= 0) break\n      if (price > order.price) break\n      const queue = book.asks.get(price)\n      while (queue.length && remaining > 0) {\n        const resting = queue[0]\n        const filled = Math.min(remaining, resting.qty)\n        trades.push({ price, qty: filled, maker: resting.id, taker: order.id })\n        remaining -= filled\n        resting.qty -= filled\n        if (resting.qty === 0) queue.shift()\n      }\n    }\n  }\n  return { trades, remaining }\n}"
+    }
+  ]
+}

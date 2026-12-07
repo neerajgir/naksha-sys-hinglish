@@ -1,0 +1,139 @@
+{
+  "quiz": [
+    {
+      "q": "Snowflake ID ka 12-bit sequence number kya represent karta hai?",
+      "options": [
+        "Ek second mein ek machine se 4096 IDs",
+        "Ek millisecond mein ek machine se max 4096 IDs — uske baad next ms ka wait",
+        "Ek machine ki lifetime ki total 4096 IDs",
+        "Poore cluster mein 4096 machines tak support"
+      ],
+      "answer": 1,
+      "why": "12 bits = 2^12 = 4096, aur counter har millisecond par 0 par reset hota hai — isi liye ek ms mein zyada se zyada 4096 IDs."
+    },
+    {
+      "q": "UUID ko ID generator ke liye reject karne ke do sahi reasons kaunse hain?",
+      "options": [
+        "Bahut slow hai aur disk par mehnga padta hai",
+        "128-bit hai (64-bit requirement todta hai) aur time se sortable nahi",
+        "Single point of failure hai aur IDs duplicate ho sakti hain",
+        "Sirf 32 machines tak scale karti hai"
+      ],
+      "answer": 1,
+      "why": "UUID ke do drawbacks: 64-bit se bahar (36-char string) aur random structure — isliye date se sort/ range query possible nahi; duplicate aur SPOF iske dosh nahi."
+    },
+    {
+      "q": "Ticket Server approach ka sabse bada risk kya hai?",
+      "options": [
+        "IDs duplicate ho jati hain",
+        "Bahut zyada memory use karta hai",
+        "Single point of failure — wo server down hua to ID generation hi band",
+        "IDs numerical nahi hoti"
+      ],
+      "answer": 2,
+      "why": "Ek central counter har ID ke liye network round-trip leta hai — down hua to poora system ruk jayega, isliye bade distributed systems mein ye nahi chalta."
+    },
+    {
+      "q": "Snowflake mein custom epoch (jaise 1288834974657) ka kya kaam hai?",
+      "options": [
+        "ID ko encrypt karta hai",
+        "Poori UNIX time lene ke bajaye epoch se offset lete hain — 41 bits ko ~69.7 saal ka window de deta hai",
+        "Timezone convert karta hai UTC mein",
+        "Machine ID ko uniquely banata hai"
+      ],
+      "answer": 1,
+      "why": "41 bits mein poora UNIX time fit nahi hota; epoch se count karke aaj ka time chhota rehta hai aur 41 bits kareeb 70 saal chal jati hain."
+    },
+    {
+      "q": "Distributed machines ke clocks synchronize karne ke liye production mein kya use hota hai?",
+      "options": [
+        "NTP (Network Time Protocol) + drift monitoring",
+        "Har machine ka independent clock, koi sync nahi",
+        "GPS se har second time push",
+        "Clock ki zaroorat hi nahi — machine ID unique hai"
+      ],
+      "answer": 0,
+      "why": "Snowflake maan raha hai ki timestamps roughly synced hain — NTP drift minimize karta hai, warna purane timestamp par ID duplicate nikal sakti hai."
+    },
+    {
+      "q": "Ek machine ek hi millisecond mein 4096 IDs bana chuki — 4097th ID maangi gayi to kya hona chahiye?",
+      "options": [
+        "4096 wali ID reuse kar do, koi nahi dekh payega",
+        "Sequence reset hona chahiye — matlab next millisecond ka wait karke nayi timestamp ke saath ID do",
+        "Poora generator crash kar jana chahiye",
+        "Duplicate ID silently mark kar do"
+      ],
+      "answer": 1,
+      "why": "Reuse se duplicate aayegi (uniqueness hi toot jayegi); sahi tareeka hai next ms ka wait — naya timestamp aayega to ID phir se time ke hisaab se aage badhegi."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a unique ID generator for our distributed system — we need 10,000 IDs per second and IDs should be sortable by creation time.",
+      "answer": "Pehle requirements: unique, 64-bit numeric, date-se sortable, 10,000+ IDs/sec. Teen alternatives quickly reject: multi-master auto_increment (IDs time se increase nahi hote, DC-scale mushkil), UUID (128-bit, sortable nahi), ticket server (single point of failure). Phir Snowflake: 64 bits mein 1 sign + 41 timestamp (ms since custom epoch, Twitter ka 1288834974657) + 5 datacenter ID + 5 machine ID + 12 sequence. Uniqueness ka logic: timestamp alag-alag machines par same millisecond mein bhi ho, machine ID alag hone se IDs alag; sequence ek ms mein max 4096 deta hai. Capacity: 4096/ms = 4.096M/sec per machine — requirement 10,000/sec se 400x zyada; 32 DC × 32 machines = 1024 nodes. Time-order guaranteed kyunki timestamp high bits mein hai. Operations: NTP se clock sync, machine IDs centrally assign, overflow par next ms ka wait, aur generator mission-critical hai isliye redundancy + failover."
+    },
+    {
+      "q": "Walk me through the bit layout of a Twitter Snowflake ID and how each section prevents collisions.",
+      "answer": "64 bits = 1 sign (hamesha 0) + 41 timestamp (ms since custom epoch) + 5 datacenter ID + 5 machine ID + 12 sequence. Collision do level par roki jati hai. Pehle: do machines ke beech — datacenter ID aur machine ID alag-alag hain (32×32 = 1024 unique machines), to do servers ek hi millisecond mein same ID nahi bana sakte, bina kisi central lock ke. Doosra: ek machine ke andar — same millisecond mein 12-bit sequence 0 se 4095 badhta hai, 4096th ke baad next millisecond ka wait. Aur ordering? Timestamp sabse significant bits mein hai, to time badhne par poori ID badhti hai — lexicographically sort karoge to chronology milegi. 41 bits ≈ 69.7 years ka window hai custom epoch se."
+    },
+    {
+      "q": "Why do we need IDs to be sortable by time? And what breaks if clocks drift across machines?",
+      "answer": "Time-sortable IDs se database indexes mein insert sequential rehte hain (fragmentation kam), range queries by time possible hain (recent records scan karna aasan), aur debugging mein ID se hi timestamp nikal aata hai — sorting se hi chronological order mil jata hai. Clock drift ka risk: agar ek machine ka clock peeche gaya (NTP skew), to wo purane timestamp par ID bana sakti hai jo pehle ban chuki ho — duplicate. Mitigation: NTP se drift minimize aur monitor karo, sequence/lastStamp ko track karke clock rollback ko tolerate karo, machine IDs strictly unique rakho (assignment centrally), aur high skew wale machine ko ID duty se hatao. Interview mein yahi 3 layers bolo — sync, tolerate, isolate."
+    },
+    {
+      "q": "Compare multi-master replication, UUID, ticket server and Snowflake as ID generation strategies.",
+      "answer": "Multi-master: DB auto_increment mein step k (server1: 1,4,7; server2: 2,5,8) — simple aur numeric, par IDs time se guaranteed increase nahi hoti aur DC-scale/re-allocation mushkil. UUID: bina coordination ke 128-bit, scalability best — par 64-bit requirement todta hai, non-numeric, time-sortable nahi, index bhi bhaari. Ticket server: ek central counter se numeric IDs — chhote system mein turant implement, par SPOF aur bottleneck. Snowflake: 64-bit, time-ordered, decentralized, 10,000+ IDs/sec easily — sirf clock sync aur machine ID assignment sambhalna padta hai. Rule of thumb: distributed write-heavy system → Snowflake; chhota internal system → ticket server; cross-org random token → UUID."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "bit-layout-math",
+      "text": "Snowflake ka layout jodo: 1 + 41 + 5 + 5 + 12 = ? bits. Phir calculate karo: (a) 41 bits mein ms mein kitna hai aur wo saalon mein kitne (2^41 ms), (b) 12 bits = 4096 IDs/ms = per second kitni, (c) 5 + 5 bits se total kitne machines host ho sakti hain. Requirement 10,000 IDs/sec se ye numbers kitne guna zyada hain?",
+      "hint": "2^41 = 2,199,023,255,552 ms; ek saal ≈ 31,536,000,000 ms."
+    },
+    {
+      "id": "capacity-planning",
+      "text": "Humare paas 40 datacenters hain aur har DC mein 50 machines hain. (a) 5-bit datacenter ID 40 ke liye enough hai? Kitne DCs tak chalti? (b) Agar DC count 64 tak badhe to bits kaise adjust karoge 64-bit constraint ke andar (sequence se chhuda lo, lekin 100 IDs/ms kaafi hain)? Layout dobara likho.",
+      "hint": "2^5 = 32, 2^6 = 64 — total bits 64 se zyada nahi hone chahiye."
+    },
+    {
+      "id": "sort-the-ids",
+      "text": "Do machines ki IDs hain (epoch 0, layout same): M1 ne t=5000ms par sequence 3 wali ID banayi, M2 ne t=4999ms par sequence 4095 wali, M1 ne t=5001ms par sequence 0 wali. Inhe numeric sort karo aur batao chronological order mila ya nahi — aur kyun.",
+      "hint": "Timestamp high bits mein hai — sequence 4095 se zyada hai nahi, to wo 1 ms wali ID kabhi badi nahi ho sakti."
+    },
+    {
+      "id": "approach-mapping",
+      "text": "Char scenarios ke liye sahi generator choose karo + 1 line reason: (a) 200 orders/sec wali e-commerce site, single DB, 6-month old setup; (b) global chat app, har message par ID, 100K msgs/sec, time-sort chahiye; (c) invite links ka public token jo kisi aur system se share ho; (d) analytics pipeline jahan 50 services independent events likh rahi hain, order matters.",
+      "hint": "Scale, sortability aur coordination — teen questions har scenario par."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "snowflake-id-generator",
+      "title": "Snowflake ID Generator",
+      "brief": "`class SnowflakeIdGenerator` banao: `constructor({ epoch = 0, datacenterId = 0, machineId = 0, now = () => Date.now() })` aur `nextId()` jo **BigInt** return kare. Packing: `(timestampMs - epoch) << 22n | datacenterId << 17n | machineId << 12n | sequence`. Naya millisecond aaye to sequence 0, warna +1; sequence 4095 ke baad (4097th ID) `throw new Error(...)`. `now` injectable hai — Date.now() directly mat bulao, tests deterministic chahiye. datacenterId/machineId 0–31 hain (5 bits).",
+      "starterCode": "class SnowflakeIdGenerator {\n  constructor({ epoch = 0, datacenterId = 0, machineId = 0, now = () => Date.now() } = {}) {\n    this.epoch = BigInt(epoch)\n    this.datacenterId = BigInt(datacenterId)\n    this.machineId = BigInt(machineId)\n    this.now = now\n    // TODO: lastStamp aur sequence init karo\n  }\n\n  nextId() {\n    // TODO: naya ms ho to sequence reset, warna +1 (4095 ke baad throw)\n    // TODO: (ts << 22n) | (dc << 17n) | (machine << 12n) | sequence return karo\n  }\n}",
+      "tests": [
+        "let t = 1000\nconst g = new SnowflakeIdGenerator({ epoch: 0, datacenterId: 1, machineId: 2, now: () => t })\nconst id = g.nextId()\nassert.equal(typeof id, 'bigint', 'BigInt chahiye — 64-bit mein fit rehne ke liye')\nassert.equal(id, (1000n << 22n) | (1n << 17n) | (2n << 12n) | 0n, 'packing: timestamp | dc | machine | sequence')",
+        "let t = 500\nconst g = new SnowflakeIdGenerator({ epoch: 0, datacenterId: 0, machineId: 0, now: () => t })\nconst a = g.nextId()\nconst b = g.nextId()\nassert.equal(b - a, 1n, 'usi millisecond mein sequence +1 hota hai')",
+        "let t = 500\nconst g = new SnowflakeIdGenerator({ epoch: 0, now: () => t })\nconst a = g.nextId()\nt = 501\nconst b = g.nextId()\nassert(b > a, 'naya timestamp = badi ID — isi se time-sortable hoti hai')\nassert.equal(b & 4095n, 0n, 'naye millisecond par sequence 0 par reset')",
+        "let t = 100\nconst g1 = new SnowflakeIdGenerator({ epoch: 0, datacenterId: 1, machineId: 1, now: () => t })\nconst g2 = new SnowflakeIdGenerator({ epoch: 0, datacenterId: 1, machineId: 2, now: () => t })\nassert(g1.nextId() !== g2.nextId(), 'machineId alag ho to IDs alag — bina coordination ke uniqueness')",
+        "let t = 0\nconst g = new SnowflakeIdGenerator({ epoch: 0, now: () => t })\nlet threw = false\ntry {\n  for (let i = 0; i < 4097; i++) g.nextId()\n} catch (e) {\n  threw = true\n}\nassert(threw, '4096 IDs ke baad same ms par error aana chahiye — reuse nahi')"
+      ],
+      "solution": "class SnowflakeIdGenerator {\n  constructor({ epoch = 0, datacenterId = 0, machineId = 0, now = () => Date.now() } = {}) {\n    this.epoch = BigInt(epoch)\n    this.datacenterId = BigInt(datacenterId)\n    this.machineId = BigInt(machineId)\n    this.now = now\n    this.lastStamp = -1n\n    this.sequence = 0n\n  }\n\n  nextId() {\n    let t = BigInt(this.now())\n    // NTP skew: clock peeche gaya to pichhle time par ruko — chhoti ID kabhi nahi\n    if (t < this.lastStamp) t = this.lastStamp\n\n    if (t === this.lastStamp) {\n      this.sequence += 1n\n      // 12 bits = 4096 IDs/ms — uske baad reuse nahi, next ms ka wait\n      if (this.sequence > 4095n) throw new Error('sequence limit: next millisecond ka wait karo')\n    } else {\n      this.sequence = 0n   // naya millisecond — sequence reset\n    }\n    this.lastStamp = t\n\n    const ts = t - this.epoch\n    return (ts << 22n) | (this.datacenterId << 17n) | (this.machineId << 12n) | this.sequence\n  }\n}"
+    },
+    {
+      "id": "snowflake-decode",
+      "title": "Snowflake ID Decode",
+      "brief": "`function decodeSnowflake(id, epoch = 0)` likho — ek Snowflake ID (BigInt ya number, dono chalega) ko unpack karke `{ timestamp, datacenterId, machineId, sequence }` do object ke roop mein (sab number). Layout: timestamp = top 41 bits (`id >> 22n`) + epoch, phir 5 bits DC (`>> 17n & 31n`), 5 bits machine (`>> 12n & 31n`), last 12 bits sequence (`& 4095n`).",
+      "starterCode": "function decodeSnowflake(id, epoch = 0) {\n  // TODO: BigInt(id) banao, >> 22n se timestamp nikalo (epoch add karo),\n  // aur masks se datacenterId (31), machineId (31), sequence (4095)\n}",
+      "tests": [
+        "const id = (1000n << 22n) | (1n << 17n) | (2n << 12n) | 5n\nconst d = decodeSnowflake(id, 0)\nassert.equal(d.timestamp, 1000, 'timestamp top 41 bits se aana chahiye')\nassert.equal(d.datacenterId, 1, 'dc id 5 bits ki')\nassert.equal(d.machineId, 2, 'machine id agle 5 bits')\nassert.equal(d.sequence, 5, 'sequence last 12 bits')",
+        "const d = decodeSnowflake(7n, 1288834974657)\nassert.equal(d.timestamp, 1288834974657, 'timestamp = epoch + offset (offset 0)')\nassert.equal(d.sequence, 7, 'poori ID sirf sequence bits thi')",
+        "const id = (999n << 22n) | (31n << 17n) | (31n << 12n) | 4095n\nconst d = decodeSnowflake(id, 0)\nassert.equal(d.datacenterId, 31, '5 bits max 31 — mask sahi kaam kar raha')\nassert.equal(d.machineId, 31, 'machine bhi 31 tak')\nassert.equal(d.sequence, 4095, 'sequence 4095 max')",
+        "const numId = 1000 * 4194304   // 1000 << 22, number form\nconst d = decodeSnowflake(numId, 0)\nassert.equal(d.timestamp, 1000, 'number input bhi accept hona chahiye (BigInt internally)')\nassert.equal(d.machineId, 0, 'baaki fields 0')"
+      ],
+      "solution": "function decodeSnowflake(id, epoch = 0) {\n  const v = BigInt(id)   // number ho ya BigInt — dono chale\n  return {\n    timestamp: Number(v >> 22n) + Number(epoch),   // epoch wapas jod do\n    datacenterId: Number((v >> 17n) & 31n),          // 5 bits mask\n    machineId: Number((v >> 12n) & 31n),             // 5 bits mask\n    sequence: Number(v & 4095n)                      // 12 bits mask\n  }\n}"
+    }
+  ]
+}

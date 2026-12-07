@@ -1,0 +1,140 @@
+{
+  "quiz": [
+    {
+      "q": "Real-time chat ke liye WebSocket hi kyun choose kiya?",
+      "options": [
+        "HTTP polling har 2 second mein karne se bandwidth kam lagti hai",
+        "Wo ek bidirectional persistent connection hai — dono taraf bina handshake ke message ja sakte hain",
+        "WebSocket sirf file transfer ke liye best hai",
+        "Long polling WebSocket se hamesha fast hai"
+      ],
+      "answer": 1,
+      "why": "Polling mein 99% requests ka jawab 'nahi' hota hai, long polling idle connections khinchti hai — WebSocket ek persistent pipe hai, real-time chat ka default."
+    },
+    {
+      "q": "Chat history permanent rakhne ke liye kaunsa store aur kyun?",
+      "options": [
+        "Relational DB — ACID chahiye chat mein",
+        "Key-value store — low latency, aani horizontal scaling, aur long tail problem nahi",
+        "File system — sabse sasta",
+        "In-memory cache — 50M DAU sab hold ho jayenge"
+      ],
+      "answer": 1,
+      "why": "KV stores low latency + easy horizontal scaling dete hain, relational index bada hone par random access mehnga hota hai, aur Messenger/Discord isi use karte hain."
+    },
+    {
+      "q": "Message ka order kya decide karta hai is design mein?",
+      "options": [
+        "Message ka text (alphabetical)",
+        "Send karne wale user ka ID",
+        "Message ID (primary key) — group chat mein (channel_id, message_id)",
+        "Server ka timestamp"
+      ],
+      "answer": 2,
+      "why": "Primary key message ID hai, yahi sequence banati hai; group mein composite key (channel_id, message_id) — local per-channel generator se hi kaam chal jata hai."
+    },
+    {
+      "q": "Ek device ke liye message 'naya' kab maana jayega?",
+      "options": [
+        "Message 24 ghante ke andar ho",
+        "recipient ID = logged-in user ID, AUR message ID > cur_max_message_id",
+        "Message text mein emoji ho",
+        "Sender online ho"
+      ],
+      "answer": 1,
+      "why": "Dono conditions saath chahiye — recipient match (mera message hai) aur id > cursor (abhi tak nahi aaya tha); isi se purana dobara sync nahi hota."
+    },
+    {
+      "q": "Presence system user ko offline kab mark karta hai?",
+      "options": [
+        "App band karte hi",
+        "Agar threshold (jaise 30 second) tak koi heartbeat na aaye",
+        "Jaise hi user 5 minute screen dekhe",
+        "Har 1 second par heartbeat check karke turant"
+      ],
+      "answer": 1,
+      "why": "Client periodic heartbeat bhejta hai; threshold tak na aaye to offline — crash/network drop dono isi se pakde jate hain."
+    },
+    {
+      "q": "Group chat mein message receive karne wale har user ke paas kya banta hai?",
+      "options": [
+        "Ek shared read pointer jo sab share karte hain",
+        "Ek apna inbox (message sync queue) jisme har sender ke messages aate hain",
+        "Server par ek temporary file",
+        "Ek push notification sirf"
+      ],
+      "answer": 1,
+      "why": "Har recipient ke inbox mein copy jaati hai — sync simple ho jaati hai, par 100 members = 100 copies, isliye bade groups mehnge hain."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a chat system for 50 million DAU with 1-on-1 chat, group chat (max 100) and permanent history. Walk me through the architecture.",
+      "answer": "Protocol: **WebSocket** — persistent bidirectional connection dono taraf (polling wasteful). Components: **stateless services** (signup/login/profile + service discovery), **stateful chat servers** (WS connections yahan live hain — delivery/sync), **presence servers**, **API servers**, **notification servers**, aur **KV store** for permanent history (scaling, low latency, long tail, Messenger/Discord precedent). Flow: A → Chat Server 1 → message ID assign + KV store → B online hai to Chat Server 2 (WS) par forward, offline to push notification. Group mein har member ke inbox copies. Order ke liye message ID = sequence; group ke liye local per-channel generator kaafi. Zookeeper best server allocate karta hai (geo + capacity)."
+    },
+    {
+      "q": "How does multi-device message synchronization work?",
+      "answer": "Har device ek cursor rakhta hai: **`cur_max_message_id`** — us device par abhi tak ka sabse bada message ID. Jab device sync maangta hai, server wahi messages bhejta hai jinke liye do conditions true hon: (1) **recipient ID = logged-in user ID**, aur (2) **message ID > cursor**. Device naye messages receive karke cursor ko unka max id par update kar deta hai. Isse do fayde: purane messages dobara transfer nahi hote (bandwidth), aur kuch chhootta bhi nahi — crash ke baad cursor se aage ka sync le lunga. Offline user ke liye KV store pada rehta hai, login karte hi cursor se aage wale messages mil jate hain."
+    },
+    {
+      "q": "Group chat: inbox copy model ke tradeoffs kya hain aur kahan ye toot-ta hai?",
+      "answer": "**Fayda:** recipient ko sab senders ke messages ek hi jagah (apne inbox = message sync queue) mil jate hain — merge, ordering aur multi-device sync bahut simple ho jate hain; har member ko separately padhna nahi. **Nuksan:** fanout — 1 message × 100 members = 100 copies write, aur agar group bade (hazaaron members) ho to write amplification proportional badhti hai. Is chapter ke scope mein yahi hai: chhote groups (max 100) ke liye copy model sahi hai, bade groups ke liye mehnga — interview mein ye trade-off explicitly bolo aur mention karo ki library/community pages jaise huge groups par ye model scale nahi karta."
+    },
+    {
+      "q": "A receiver is offline when a message is sent. Explain how the message still reaches them reliably.",
+      "answer": "Bhejne waala chat server message ko pehle **KV store** mein persist karta hai (message ID = sequence) — yani durable copy bani. Receiver online nahi hai to **push notification** chali jaati hai (Notification System wala flow — APNS/FCM). Receiver jab app kholega, uska **`cur_max_message_id` cursor** server ko batayega ki usne tak kuch nahi dekha, aur server cursor se bade saare messages KV store se de dega — delivery guaranteed kyunki data pehle se persist hai, notification sirf trigger hai. Agar delivery fail ho to **retry + queue** (error handling) se wo bhi cover hota hai."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "heartbeat-math",
+      "text": "Client har **10 second** par heartbeat bhejta hai aur presence server ka threshold **30 second** hai. Calculate karo: (a) user ke network drop hote hi offline detect hone mein worst case kitna lag sakta hai, (b) best case, (c) agar threshold 60s kar dein to worst case kya hoga aur trade-off kya hai.",
+      "hint": "Worst case = last heartbeat ka time + threshold (heartbeat interval ke hisaab se)."
+    },
+    {
+      "id": "local-vs-global-id",
+      "text": "Do channels hain: chat:42 aur chat:99. Local sequence generator se pehle 3-3 IDs likho. Phir batao: (a) global Snowflake ID ke comparison mein local generator ka fayda kya, (b) kyun local IDs sufficient hain — ek line mein reason.",
+      "hint": "Sequence kis level par matter karti hai — poore system mein ya sirf channel mein?"
+    },
+    {
+      "id": "one-on-one-flow",
+      "text": "1-on-1 chat ke 4 steps likho jab (a) receiver online hai, (b) receiver offline hai. Har step mein likho kaunsa component hai (chat server 1, KV store, chat server 2, push notification) aur kya data ja raha hai.",
+      "hint": "Step 2 mein message ID assign hoti hai aur KV store likh hota hai."
+    },
+    {
+      "id": "storage-estimate",
+      "text": "50M DAU hai. Socho har user din mein 40 messages bhejta hai aur average message 100 bytes ka hai. (a) roz naye messages kitne, (b) roz bytes, (c) saal ke liye size (GB/TB mein). Kyun history KV store mein hai ye number dekh ke samajh aata hai.",
+      "hint": "50M × 40 = messages/day; × 100 bytes; ÷ 1024 baar baar GB ke liye."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "chat-message-sync",
+      "title": "Device Sync — cur_max_message_id cursor",
+      "brief": "`class DeviceSync(userId, startCursor = 0)` banao. `sync(messages)` — `messages` = `[{ id, recipientId }]`. Do kaam: (1) sirf wo messages return karo jinke liye `recipientId === userId` **aur** `id > cursor`, **id ascending order** mein, (2) cursor ko returned messages ke max id par update kar do (kyunki recipient nahi tha to cursor aage nahi badhega). Jo messages cursor se chhote hain wo kabhi dobara nahi aane chahiye.",
+      "starterCode": "class DeviceSync {\n  constructor(userId, startCursor = 0) {\n    this.userId = userId\n    this.cursor = startCursor // cur_max_message_id\n  }\n\n  sync(messages) {\n    // TODO: filter — recipient = main, aur id > cursor\n    // TODO: id ascending mein sort, cursor ko max id par update\n    return []\n  }\n}",
+      "tests": [
+        "const d = new DeviceSync('me', 0)\nconst got = d.sync([{ id: 5, recipientId: 'me' }, { id: 2, recipientId: 'someone' }, { id: 7, recipientId: 'me' }])\nassert.equal(got.map(m => m.id).join(','), '5,7', 'sirf mere liye wale messages aaye')",
+        "const d = new DeviceSync('me', 0)\nd.sync([{ id: 5, recipientId: 'me' }])\nconst again = d.sync([{ id: 5, recipientId: 'me' }, { id: 6, recipientId: 'me' }])\nassert.equal(again.map(m => m.id).join(','), '6', 'cursor aage badh gaya — purana dobara nahi')",
+        "const d = new DeviceSync('me', 10)\nassert.equal(d.sync([{ id: 3, recipientId: 'me' }]).length, 0, 'cursor 10 se chhote message purane hain')",
+        "const d = new DeviceSync('me', 0)\nconst got = d.sync([{ id: 9, recipientId: 'me' }, { id: 4, recipientId: 'me' }])\nassert.equal(got.map(m => m.id).join(','), '4,9', 'return order id ascending')",
+        "const d = new DeviceSync('me', 0)\nassert.equal(d.sync([{ id: 5, recipientId: 'other' }]).length, 0, 'dusre ke message par cursor nahi badhta')\nassert.equal(d.sync([{ id: 4, recipientId: 'me' }]).map(m => m.id).join(','), '4', 'mera chhota id wala message abhi bhi aayega')"
+      ],
+      "solution": "class DeviceSync {\n  constructor(userId, startCursor = 0) {\n    this.userId = userId\n    this.cursor = startCursor // cur_max_message_id\n  }\n\n  sync(messages) {\n    // naya = recipient main hoon AND id > cursor\n    const fresh = messages.filter(\n      (m) => m.recipientId === this.userId && m.id > this.cursor\n    )\n    fresh.sort((a, b) => a.id - b.id) // id ascending\n    // cursor sirf tab aage badhta hai jab mere naye messages aaye\n    if (fresh.length) this.cursor = fresh[fresh.length - 1].id\n    return fresh\n  }\n}"
+    },
+    {
+      "id": "presence-heartbeat",
+      "title": "Presence Service — heartbeat threshold",
+      "brief": "`class PresenceService(thresholdMs = 30000)` banao. `heartbeat(userId, at)` — us user ka `at` (millisecond timestamp) record karo. `isOnline(userId, now)` — `true` agar `now - lastBeat <= thresholdMs`, warna `false`. Jis user ne kabhi heartbeat nahi bheji wo `false`. Time hamesha parameter se aata hai — `Date.now()` mat use karo.",
+      "starterCode": "class PresenceService {\n  constructor(thresholdMs = 30000) {\n    this.thresholdMs = thresholdMs\n    // TODO: userId -> last heartbeat time ka map\n  }\n\n  heartbeat(userId, at) {\n    // TODO: at record karo\n  }\n\n  isOnline(userId, now) {\n    // TODO: lastBeat missing -> false; warna now - lastBeat <= threshold?\n    return false\n  }\n}",
+      "tests": [
+        "const p = new PresenceService(30000)\np.heartbeat('a', 1000)\nassert.equal(p.isOnline('a', 10000), true, 'threshold ke andar hai — online')",
+        "const p = new PresenceService(30000)\np.heartbeat('a', 1000)\nassert.equal(p.isOnline('a', 40000), false, '30s tak koi heartbeat nahi — offline')",
+        "const p = new PresenceService(30000)\nassert.equal(p.isOnline('ghost', 1000), false, 'kabhi heartbeat hi nahi aayi — offline')",
+        "const p = new PresenceService(30000)\np.heartbeat('a', 1000)\np.heartbeat('a', 50000)\nassert.equal(p.isOnline('a', 70000), true, 'naya heartbeat aaya — clock reset ho gaya')",
+        "const p = new PresenceService(5000)\np.heartbeat('a', 1000)\nassert.equal(p.isOnline('a', 6000), true, 'custom threshold 5s par bhi check chal raha hai')"
+      ],
+      "solution": "class PresenceService {\n  constructor(thresholdMs = 30000) {\n    this.thresholdMs = thresholdMs\n    this.lastBeat = new Map() // userId -> last heartbeat ka time\n  }\n\n  heartbeat(userId, at) {\n    this.lastBeat.set(userId, at)\n  }\n\n  isOnline(userId, now) {\n    const last = this.lastBeat.get(userId)\n    if (last === undefined) return false // kabhi heartbeat hi nahi aayi\n    return now - last <= this.thresholdMs\n  }\n}"
+    }
+  ]
+}

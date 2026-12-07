@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "chunked-store",
+      "title": "Object store chunks",
+      "note": "Object ko fixed-size chunks mein todo; metadata mein chunk ids list. Immutable: nayi key = naya object.",
+      "code": "class ObjectStore {\n  constructor(chunkSize = 4) {\n    this.chunkSize = chunkSize\n    this.chunks = new Map() // chunkId -> data (node mock)\n    this.meta = new Map()   // key -> { chunks: [ids], size }\n  }\n\n  put(key, data) {\n    const ids = []\n    for (let i = 0; i < data.length; i += this.chunkSize) {\n      const chunkId = key + '#' + ids.length\n      this.chunks.set(chunkId, data.slice(i, i + this.chunkSize))\n      ids.push(chunkId)\n    }\n    this.meta.set(key, { chunks: ids, size: data.length })\n    return key\n  }\n\n  get(key) {\n    const m = this.meta.get(key)\n    if (!m) return null\n    return m.chunks.map((id) => this.chunks.get(id)).join('')\n  }\n\n  delete(key) { this.meta.delete(key) }\n\n  listPrefix(prefix) {\n    return [...this.meta.keys()].filter((k) => k.startsWith(prefix)).sort()\n  }\n}\n\nconst store = new ObjectStore(3)\nstore.put('photos/cat.jpg', 'abcdefghij')\nstore.get('photos/cat.jpg') // 'abcdefghij'\nstore.listPrefix('photos/') // ['photos/cat.jpg']\n"
+    },
+    {
+      "id": "listing-index",
+      "title": "Sorted key index for listing",
+      "note": "Metadata (bucket, key) sorted index rakhta hai — prefix listing pagination cursor se.",
+      "code": "// Sorted array = index mock. Binary search se prefix range.\nfunction prefixRange(sortedKeys, prefix) {\n  const lo = lowerBound(sortedKeys, prefix)\n  const hi = lowerBound(sortedKeys, prefix + '\\uffff')\n  return sortedKeys.slice(lo, hi)\n}\n\nfunction lowerBound(arr, target) {\n  let lo = 0, hi = arr.length\n  while (lo < hi) {\n    const mid = (lo + hi) >> 1\n    if (arr[mid] < target) lo = mid + 1\n    else hi = mid\n  }\n  return lo\n}\n\nconst keys = ['a.txt', 'photos/1.jpg', 'photos/2.jpg', 'videos/x.mp4']\nprefixRange(keys, 'photos/') // ['photos/1.jpg', 'photos/2.jpg']\n"
+    },
+    {
+      "id": "gc-sweep",
+      "title": "Garbage collection sweep (orphan chunks)",
+      "note": "Node par chunks scan karo; metadata mein referenced nahi to orphan — grace period ke baad delete.",
+      "code": "function sweepOrphans(allChunkIds, referencedIds, graceMs, now, createdAt) {\n  const referenced = new Set(referencedIds)\n  const toDelete = []\n  for (const id of allChunkIds) {\n    if (referenced.has(id)) continue\n    const created = createdAt.get(id) ?? 0\n    if (now - created >= graceMs) toDelete.push(id) // grace ke baad hi delete\n  }\n  return toDelete\n}\n\nconst all = ['c1', 'c2', 'c3']\nconst ref = ['c1']\nconst times = new Map([['c2', 0], ['c3', 999999]])\nsweepOrphans(all, ref, 1000, 2000, times) // ['c2'] — c3 abhi grace mein hai\n"
+    }
+  ]
+}

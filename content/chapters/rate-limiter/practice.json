@@ -1,0 +1,138 @@
+{
+  "quiz": [
+    {
+      "q": "Token bucket rate limiter ka core idea kya hai?",
+      "options": [
+        "Har request ka timestamp store karna padta hai",
+        "Bucket mein tokens fixed rate se bharte hain — burst allow hota hai",
+        "Time ko fixed windows mein divide kiya jata hai",
+        "Output hamesha constant rate par leak hota hai"
+      ],
+      "answer": 1,
+      "why": "Gullak wala model: fixed rate refill + bucket size tak burst allowed. Timestamps sliding log mein store hote hain, constant output leaking bucket ka scene hai."
+    },
+    {
+      "q": "Fixed window counter ka sabse bada problem kya hai?",
+      "options": [
+        "Memory bahut zyada lagti hai",
+        "Distributed setup mein kaam nahi karta",
+        "Window ke boundary par 2x limit tak traffic nikal sakti hai",
+        "Implementation sabse complex hai"
+      ],
+      "answer": 2,
+      "why": "Boundary bug: do adjacent windows ke edge par double burst — 100/min limit hone par bhi 2 second mein 200 requests nikal sakti hain. Memory zyada lagti hai sliding log mein."
+    },
+    {
+      "q": "50 servers ke liye distributed rate limiter ke counters kahan rakhoge?",
+      "options": [
+        "Har server apne local memory mein",
+        "Central slow database mein",
+        "Client ke browser mein",
+        "Shared fast store (Redis) mein atomic operations ke saath"
+      ],
+      "answer": 3,
+      "why": "Local memory se limit 50x badh jayegi, MySQL slow hai <1ms check ke liye. Redis ka INCR/Lua script check+increment ko atomic banata hai — race condition nahi aati."
+    },
+    {
+      "q": "Sliding window log ka main drawback kya hai?",
+      "options": [
+        "Accuracy kam hai",
+        "Burst handle nahi kar pata",
+        "Memory: har request ka timestamp store karna padta hai",
+        "Sirf single-node par chalta hai"
+      ],
+      "answer": 2,
+      "why": "1000 req/s par sirf ek user ke 60,000 timestamps — memory yahin toot jati hai. Accuracy iski sabse strong point hai, isliye log ko replace kiya gaya weighted counter se."
+    },
+    {
+      "q": "Rate limited user ko server kya return karega?",
+      "options": [
+        "503 Service Unavailable",
+        "403 Forbidden",
+        "429 Too Many Requests",
+        "404 Not Found"
+      ],
+      "answer": 2,
+      "why": "429 HTTP ka standard code hai 'Too Many Requests' ke liye, aur saath mein Retry-After header bhi dete hain taaki client ko pata chale kitni der baad retry kare."
+    },
+    {
+      "q": "Rate limiter khud crash ho jaye to public API ke liye best strategy?",
+      "options": [
+        "Fail-closed — saari requests block kar do",
+        "Fail-open — traffic aane do, alert laga do",
+        "Server band kar do",
+        "Har request manually verify karo"
+      ],
+      "answer": 1,
+      "why": "Public API mein availability zyada important hai. Billing/payment wale system mein fail-closed chahiye jahan ek bhi extra request nuksan hai — yahi trade-off interview mein bolna hai."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a rate limiter for our public API. Walk me through requirements, algorithm choice and deployment.",
+      "answer": "Pehle scope clear: per API-key limit (jaise 100 req/min), 20 distributed servers. Algorithm: token bucket — burst allow karta hai aur memory low; agar steady predictable rate chahiye to sliding window counter. Placement API gateway/middleware par taaki ek jagah se control rahe. Counters Redis mein atomic INCR se, race condition ke liye Lua script (check+increment ek step mein). Response 429 + Retry-After header. Fail-open with alerting, aur rejected-request % monitor karunga taaki limit tune kar sakun."
+    },
+    {
+      "q": "Token bucket vs leaking bucket — kab kaun sa choose karoge?",
+      "answer": "Token bucket tab jab burst natural ho — user ne ek saath 10 search kar diye, sab valid hain. Leaking bucket tab jab downstream ko constant rate chahiye — jaise third-party partner API jiske paas strict quota hai, burst de diya to hume block kar dega. Short mein: token bucket request ko flexibility deta hai, leaking bucket system ko smoothness. Dono ka parameter — bucket size vs leak rate — business requirement se decide hota hai, default se nahi."
+    },
+    {
+      "q": "Kya bina central store ke limit enforce kar sakti ho agar servers 1000 par pahunch gaye?",
+      "answer": "Approximate tareeke hain: consistent hashing se har user ko ek designated limiter node assign karo — us user ki saari requests wahi node check karegi; ya client-side signed allowance (token daao header mein). Lekin dono approximate hain — churn aur cheating se limit thodi idhar-udhar ho sakti hai. Strict limit chahiye to centralized atomic store hi hai. Ye trade-off samajh ke bolna — interviewer yahi sunna chahta hai."
+    },
+    {
+      "q": "Rate limiter latency kitni honi chahiye aur usse kaise ensure karoge?",
+      "answer": "Yeh har request ke hot path par hai, isliye < 1ms. Ensure karne ke tareeke: counters sirf in-memory/Redis mein (disk DB kabhi nahi), keys par TTL auto-expiry (memory cleanup), cross-region ho to local cache + periodic sync (slight inaccuracy accept karo), aur limiter ko backend se independent rakho taaki uska failure baaki system na giraaye. Monitoring: p99 latency of limiter check track karo."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "daily-quota-math",
+      "text": "Ek API ko 1M requests/day milti hain, har user ko 100 req/day limit hai. Calculate karo: (a) ek full-quota user kitne % traffic lega, (b) 1M traffic serve karne ke liye kitne active users chahiye, (c) agar per-user limit 500 kar di jaye to users kitne chahiye?",
+      "hint": "(a) 100 ÷ 1,000,000, (b) 1,000,000 ÷ 100 — baaki khud."
+    },
+    {
+      "id": "bucket-timeline",
+      "text": "Token bucket banao: capacity 3, refill 1 token/sec, t=0 se start. Har 500ms par ek request aati hai (t=0, 0.5, 1.0 … 3.0). Har request ke liye likho 'allow' ya 'reject' aur ek line kyun.",
+      "hint": "Refill fractional hai — 0.5 sec mein 0.5 token bhar gaya, lekin request ko poora 1 token chahiye."
+    },
+    {
+      "id": "algorithm-mapping",
+      "text": "Teen scenarios ke liye sahi algorithm + 1 line reason: (a) Login brute-force protection (max 5/min), (b) Search API jahan users ke beech burst normal hai, (c) Third-party partner API jo strictly 60 req/min allow karti hai.",
+      "hint": "Socho: burst normal hai kya? Output constant chahiye kya?"
+    },
+    {
+      "id": "429-response",
+      "text": "Ek JSON body likho jo 429 ke saath jaaye — user ko samajh aaye kya hua, kab retry kare, aur uski limit kya hai. Plus ek HTTP header jo retry timing specify kare.",
+      "hint": "Header ka naam RFC mein defined hai — Retry-After."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "token-bucket",
+      "title": "Token Bucket — apna limiter banao",
+      "brief": "TokenBucket class implement karo: `constructor(capacity, refillPerSec, now = () => Date.now())`. Bucket start mein full hai. `allowRequest()` ek token kharch kar true return kare agar token tha, warna false. Refill = (elapsed seconds) × refillPerSec, aur tokens kabhi capacity se zyada nahi honge. `now` injectable hai taaki tests deterministic rahen — Date.now() directly mat bulao.",
+      "starterCode": "class TokenBucket {\n  constructor(capacity, refillPerSec, now = () => Date.now()) {\n    this.capacity = capacity\n    this.refillPerSec = refillPerSec\n    this.now = now\n    // TODO: tokens aur last-refill time init karo\n  }\n\n  allowRequest() {\n    // TODO: refill karo → token hai to ek kharch kar true, warna false\n  }\n}",
+      "tests": [
+        "let t = 0\nconst b = new TokenBucket(3, 1, () => t)\nassert.equal(b.allowRequest(), true, 'capacity 3 hai to pehli request pass')",
+        "let t = 0\nconst b = new TokenBucket(3, 1, () => t)\nb.allowRequest()\nb.allowRequest()\nb.allowRequest()\nassert.equal(b.allowRequest(), false, '4th request reject — token khatam')",
+        "let t = 0\nconst b = new TokenBucket(3, 1, () => t)\nb.allowRequest()\nb.allowRequest()\nb.allowRequest()\nt = 1000\nassert.equal(b.allowRequest(), true, '1 second baad 1 token refill hua')",
+        "let t = 0\nconst b = new TokenBucket(3, 1, () => t)\nt = 60000\nb.allowRequest()\nb.allowRequest()\nb.allowRequest()\nassert.equal(b.allowRequest(), false, 'refill kabhi capacity (3) se zyada nahi hota')"
+      ],
+      "solution": "class TokenBucket {\n  constructor(capacity, refillPerSec, now = () => Date.now()) {\n    this.capacity = capacity\n    this.refillPerSec = refillPerSec\n    this.now = now\n    this.tokens = capacity       // bucket shuru mein full\n    this.last = now()           // aakhri refill ka time\n  }\n\n  allowRequest() {\n    const t = this.now()\n    const elapsed = (t - this.last) / 1000\n    if (elapsed > 0) {\n      // jitna time guzra utne tokens bhar do — capacity cap ke saath\n      this.tokens = Math.min(this.capacity, this.tokens + elapsed * this.refillPerSec)\n      this.last = t\n    }\n    if (this.tokens < 1) return false\n    this.tokens -= 1\n    return true\n  }\n}"
+    },
+    {
+      "id": "fixed-window-counter",
+      "title": "Fixed Window Counter — per-key limits",
+      "brief": "FixedWindowCounter class: `constructor(windowMs, limit, now = () => Date.now())`. `allow(key)` — us key ke current window mein agar limit ke andar hai to count badhao aur true, warna false. Naya window shuru hote hi count reset. Window start = `Math.floor(now / windowMs) * windowMs`.",
+      "starterCode": "class FixedWindowCounter {\n  constructor(windowMs, limit, now = () => Date.now()) {\n    this.windowMs = windowMs\n    this.limit = limit\n    this.now = now\n    // TODO: per-key counts store karo\n  }\n\n  allow(key) {\n    // TODO: window check → naya window ho to reset → count badhao → limit check\n  }\n}",
+      "tests": [
+        "let t = 0\nconst c = new FixedWindowCounter(60000, 3, () => t)\nassert.equal(c.allow('a'), true, 'pehli request pass')",
+        "let t = 0\nconst c = new FixedWindowCounter(60000, 3, () => t)\nc.allow('a')\nc.allow('a')\nc.allow('a')\nassert.equal(c.allow('a'), false, 'limit 3 ke baad reject')",
+        "let t = 0\nconst c = new FixedWindowCounter(60000, 3, () => t)\nc.allow('a')\nc.allow('a')\nc.allow('a')\nassert.equal(c.allow('b'), true, 'dusre key ki count alag hai')",
+        "let t = 0\nconst c = new FixedWindowCounter(60000, 3, () => t)\nc.allow('a')\nc.allow('a')\nt = 60000\nassert.equal(c.allow('a'), true, 'naya window = counter reset')"
+      ],
+      "solution": "class FixedWindowCounter {\n  constructor(windowMs, limit, now = () => Date.now()) {\n    this.windowMs = windowMs\n    this.limit = limit\n    this.now = now\n    this.counts = new Map() // key -> { windowStart, count }\n  }\n\n  allow(key) {\n    const now = this.now()\n    const windowStart = Math.floor(now / this.windowMs) * this.windowMs\n    const entry = this.counts.get(key)\n\n    if (!entry || entry.windowStart !== windowStart) {\n      // naya window — count fresh shuru\n      this.counts.set(key, { windowStart, count: 1 })\n      return true\n    }\n\n    entry.count += 1\n    return entry.count <= this.limit\n  }\n}"
+    }
+  ]
+}

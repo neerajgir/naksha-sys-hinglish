@@ -1,0 +1,125 @@
+{
+  "quiz": [
+    {
+      "q": "System design interview ka Step 1 kya hai?",
+      "options": [
+        "Seedha high-level diagram banana shuru kar do",
+        "Problem samjho — clarifying questions poochho, scope aur assumptions set karo",
+        "Database schema detail mein design karo",
+        "Bottlenecks identify karo aur wrap-up karo"
+      ],
+      "answer": 1,
+      "why": "Framework ka pehla step hi hai: requirements clarify karna aur scope fix karna — solution uske baad aata hai, pehle nahi."
+    },
+    {
+      "q": "High-level design step mein kya karna chahiye?",
+      "options": [
+        "Sirf box diagram, calculations baad mein",
+        "Box diagram + back-of-the-envelope calculation + use cases walk through",
+        "Poore system ka source code likhna",
+        "Seedhe shuru karna ki microservices kaise banenge"
+      ],
+      "answer": 1,
+      "why": "Step 2 mein blueprint (clients, APIs, DB, cache, CDN) ke saath scale validate karo calculation se, aur use cases se assumptions check karo — tabhi interviewer ka buy-in milta hai."
+    },
+    {
+      "q": "Design ki scale validate karne wala kaam kis step mein aata hai?",
+      "options": [
+        "Step 1 — clarifying questions ke saath",
+        "Step 2 — high-level design ke dauraan back-of-the-envelope calculation",
+        "Step 3 — deep dive ke aakhir mein",
+        "Step 4 — wrap-up ke aakhir mein"
+      ],
+      "answer": 1,
+      "why": "Lesson ke according Step 2 ka hi part hai back-of-the-envelope calculation — blueprint ke turant baad, taaki design diye hue scale par khada hota hai ya nahi wahiin pata chale."
+    },
+    {
+      "q": "Deep dive (Step 3) ka sahi tareeka kya hai?",
+      "options": [
+        "Har component par barabar detail mein jao",
+        "Sirf DB schema par ruk jao kyunki wahi important hai",
+        "Problem ke critical components par focus karo, bottlenecks batao — over-engineering mat karo",
+        "Interviewer se poochho ki kis cheez par baat karni hai, phir chup reh jao"
+      ],
+      "answer": 2,
+      "why": "Deep dive = prioritize + depth + balance. Har cheez par jaana over-engineering hai, aur chup rehna communication ki galti — dono avoid hote hain."
+    },
+    {
+      "q": "45-minute interview mein deep dive ko kitna time dena chahiye?",
+      "options": [
+        "3–5 minutes",
+        "10–15 minutes",
+        "10–25 minutes",
+        "3–10 minutes"
+      ],
+      "answer": 2,
+      "why": "Lesson ke time allocation ke hisaab se deep dive sabse lamba step hai (10–25 min); 3–10 scope ke liye, 10–15 high-level design ke, 3–5 wrap-up ke."
+    },
+    {
+      "q": "Interview mein sabse badi galti kaunsi hai?",
+      "options": [
+        "Requirements samjhe bina solution dena (premature design)",
+        "Alternatives suggest karna",
+        "Assumptions likhna whiteboard par",
+        "Wrap-up mein bottlenecks batana"
+      ],
+      "answer": 0,
+      "why": "Premature solution = 'don'ts' list ka pehla point. Baaki teen to best practices hain — alternatives, assumptions aur wrap-up sab score karte hain."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Walk me through how you would structure a 45-minute system design interview.",
+      "answer": "Main 4 steps follow karta hoon. Step 1 (3–10 min): problem samajhna — clarifying questions, scope, assumptions likhna; yahan jaldi solution dena galti hai. Step 2 (10–15 min): high-level design — box diagram (clients, API, cache, DB, CDN), back-of-the-envelope calculation se scale check, aur use cases walk through karke interviewer se buy-in. Step 3 (10–25 min): deep dive — sirf problem ke critical components (chat mein latency, shortener mein hash function) par focus, bottlenecks + fixes, over-engineering se bach kar. Step 4 (3–5 min): wrap-up — baaki bottlenecks, decisions ka recap with trade-offs, aur enhancement (1M → 10M users par kya badlega, error handling). Deep dive sabse zyada time leta hai, wrap-up kabhi skip nahi hota."
+    },
+    {
+      "q": "You're designing a news feed system. What clarifying questions would you ask first?",
+      "answer": "Pehle 4 sawaal: (1) Ye mobile app hai, web app, ya dono — client constraints badal jaate hain (push notifications, offline). (2) Ek user ke kitne friends ho sakte hain — 100 ya 10,000, fan-out strategy isi se decide hogi. (3) Feed mein images/videos bhi hain ya sirf text — media = CDN aur storage cost. (4) Feed reverse chronological order mein sorted hai ya personalized — ordering logic hi alag ho jayegi (pagination vs ML ranking). Saath mein scale assumption: daily active users kitne. Har question ka jawab design ko directly badalta hai — isliye ye 2 minute investment Step 2 ki quality 10x kar deti hai."
+    },
+    {
+      "q": "What separates a good deep dive from a bad one?",
+      "answer": "Good deep dive: problem ke **critical components** chunta hai — chat system mein latency aur online/offline status, URL shortener mein hash function, news feed mein publishing vs retrieval flow. Usme bottlenecks aate hain with fixes, aur balance hai — zyada detail tab jab interviewer maange. Bad deep dive: sab kuch barabar cover karne ki koshish (har microservice ka API likhna), over-engineering (day 1 par multi-region replication), ya phir component par atak jana jo problem ke liye relevant hi nahi. Rule: depth problem ki priority se decide hoti hai, syllabus se nahi."
+    },
+    {
+      "q": "How do you wrap up a system design interview properly?",
+      "answer": "Wrap-up = last 3–5 minutes, aur ye kabhi skip nahi karni chahiye. Teen cheezein: (1) **Bottlenecks acknowledge karo** jo abhi baaki hain — 'hot feed par read QPS zyada hai, abhi cache se handle ho raha hai; 10x par fan-out on read shift karenge.' (2) **Recap with trade-offs** — major decisions ek line mein: 'Fan-out on write chuna kyunki reads fast, par celebrity accounts par write load heavy.' (3) **Enhancement forward** — '1M se 10M users par kya badlega?' aur 'server ya network fail ho to error handling kaise?' Ye dikhata hai ki main sirf draw nahi kar raha, system chala kar bhi soch raha hoon."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "time-plan",
+      "text": "45-minute interview ka apna time plan likho 4 steps ke saath (lesson ke ranges: 3–10, 10–15, 10–25, 3–5), har step ke saath ek line ki 'agar is step par time nikal raha hai to kya chhodun'. Phir usi plan ko 20-minute phone screen ke liye scale karke batao.",
+      "hint": "Deep dive ko sabse zyada dena hai — scope ko cut karo, wrap-up ko kabhi nahi."
+    },
+    {
+      "id": "clarify-news-feed",
+      "text": "News feed design ke liye 5 clarifying questions likho; har question ke saath 1 line: 'iska jawab aisa aaya to design mein ye badlega'. Kam se kam 3 alag-alag components (client type, fan-out, media, ordering) cover hone chahiye.",
+      "hint": "Har sawaal ka jawab design ke kisi decision ko directly badalna chahiye — warna sawaal bekaar hai."
+    },
+    {
+      "id": "red-flags-audit",
+      "text": "5 interview red flags likho jo candidate ko reject karwa dete hain — har ek ke saath 1 line fix. Scenario socho: candidate ne pehle 10 minute chup-chap diagram bana, interviewer ne poocha 'why this DB?' to bola 'bas aise hi'. Us scenario mein kya galat tha aur kaise sahi karte?",
+      "hint": "Dos/don'ts list se uthao — premature solution, silence, over-engineering, no communication."
+    },
+    {
+      "id": "wrapup-script",
+      "text": "2-minute ka wrap-up script likho (bolne wale shabd) jismein teeno cheezein hon: (1) ek bottleneck + uska fix, (2) ek major decision + uska trade-off, (3) ek scaling question '1M → 10M users par kya badlega' ka jawab. Ek hypothetical system chuno — jaise URL shortener ya chat.",
+      "hint": "Bottleneck wale point mein number ho to zyada convincing lagta hai — jaise 'read QPS 50k par cache mandatory'."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "interview-time-budget",
+      "title": "allocateMinutes — interview ka time budget",
+      "brief": "Ek function `allocateMinutes(totalMinutes)` likho jo `{ scope, highLevel, deepDive, wrapUp }` return kare — teeno integer minutes, aur chaaron ka **sum exactly `totalMinutes`**. Tarika: lesson ke 45-minute plan ke midpoints lo — scope 6.5, highLevel 12.5, deepDive 17.5, wrapUp 4 (kul 40.5) — inhe `totalMinutes / 40.5` se scale karo aur teeno ko `Math.round` karo; **deepDive = total − (scope + highLevel + wrapUp)** (remainder sabse bade step ko, kyunki deep dive hamesha sabse lamba hota hai).",
+      "starterCode": "function allocateMinutes(totalMinutes) {\n  // TODO: 45-min plan ke midpoints (6.5, 12.5, 17.5, 4 = 40.5) ko total par scale karo\n  // TODO: scope, highLevel, wrapUp ko Math.round karo\n  // TODO: deepDive = total − baaki teeno (sum exactly totalMinutes hona chahiye)\n}\n",
+      "tests": [
+        "const p = allocateMinutes(45)\nassert.equal(p.scope, 7, '45 min: scope ka scaled share 7')\nassert.equal(p.highLevel, 14, '45 min: high-level design 14')\nassert.equal(p.wrapUp, 4, '45 min: wrapUp chhota — 3–5 min wala share')\nassert.equal(p.deepDive, 20, '45 min: deepDive = remainder = sabse bada step (20)')",
+        "const p = allocateMinutes(45)\nassert.equal(p.scope + p.highLevel + p.deepDive + p.wrapUp, 45, 'sum exactly 45 hona chahiye')",
+        "const p = allocateMinutes(60)\nassert.equal(p.scope + p.highLevel + p.deepDive + p.wrapUp, 60, 'bade interview par bhi sum barabar')\nassert.equal(p.deepDive, 25, '60 min: deep dive 25 — wahi sabse zyada')\nassert(p.wrapUp <= p.scope, 'wrapUp sabse chhota step rehna chahiye')",
+        "const p = allocateMinutes(90)\nassert.equal(p.scope + p.highLevel + p.deepDive + p.wrapUp, 90, '90 min par bhi poora budget match')\nassert(p.deepDive > p.highLevel, 'deep dive hamesha high-level design se lamba hota hai')"
+      ],
+      "solution": "function allocateMinutes(totalMinutes) {\n  const midpoints = { scope: 6.5, highLevel: 12.5, wrapUp: 4 } // lesson ke 45-min plan ke midpoints\n  const base = 40.5                                            // 6.5 + 12.5 + 17.5 + 4\n  const scale = totalMinutes / base\n\n  const scope = Math.round(midpoints.scope * scale)\n  const highLevel = Math.round(midpoints.highLevel * scale)\n  const wrapUp = Math.round(midpoints.wrapUp * scale)\n  const deepDive = totalMinutes - scope - highLevel - wrapUp // remainder → deepest step\n\n  return { scope, highLevel, deepDive, wrapUp }\n}"
+    }
+  ]
+}

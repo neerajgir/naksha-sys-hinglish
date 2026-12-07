@@ -1,0 +1,104 @@
+{
+  "quiz": [
+    {
+      "q": "Web crawler mein BFS kyun choose karte hain, DFS kyun nahi?",
+      "options": ["DFS slow hota hai", "BFS memory kam leta hai", "Web bahut gehra hai — DFS recursion stack me doob jayega", "BFS sirf tree par chalta hai"],
+      "answer": 2,
+      "why": "Web graph ki depth practically infinite ho sakti hai (spider traps). BFS level-by-level chalta hai, to breadth ke hisaab se process karna practical hai."
+    },
+    {
+      "q": "URL frontier do level ka kyun banta hai?",
+      "options": ["Front queues priority aur back queues politeness handle karte hain", "Ek HTML ke liye, ek images ke liye", "Lekin ye scale ke liye useless hai", "Kyunkii DB sirf ek queue support karta hai"],
+      "answer": 0,
+      "why": "Front queues score ke hisaab se prioritize karte hain, back queues har host par ek hi request at a time enforce karte hain."
+    },
+    {
+      "q": "Politeness ka core rule kya hai?",
+      "options": ["Har page par ek hi baar jao", "Ek host par ek waqt mein bas ek request, beech mein delay", "Sirf http sites crawl karo", "Duplicate content nahi store karo"],
+      "answer": 1,
+      "why": "Ek hi website install kiya trader server par 1000 requests/second bhejna attack ke barabar hai — isliye per-host serial + delay."
+    },
+    {
+      "q": "Duplicate content kaise detect karte hain?",
+      "options": ["URL ka poora string compare karke", "Content ka hash nikaal ke compare karke", "Page length check karke", "HTTP status code dekhke"],
+      "answer": 1,
+      "why": "Content ka hash (jaise FNV-1a/SHA) nikaal ke seen-hashes se compare karo. URL dedupe alag hai — URL string normalize karke."
+    },
+    {
+      "q": "Spider trap kaise rokte hain?",
+      "options": ["robots.txt ko ignore karke", "URL length limit aur host-wise depth limit lagakar", "sirf seed URLs crawl karke", "crawler ko band karke"],
+      "answer": 1,
+      "why": "Infinite links (calendar, /next/next/...) se bachne ke liye URL length, depth aur even same content hash par limit lagate hain."
+    },
+    {
+      "q": "DNS cache crawler mein kyun lagta hai?",
+      "options": ["Page HTML tez parse hoti hai", "Same domain ke baar-baar DNS lookups repeat na hon", "Storage kam lagta hai", "Politeness improve hoti hai"],
+      "answer": 1,
+      "why": "DNS lookup network round trip hai. Popular domains ke IPs cache karo taaki fetch latency kam ho aur DNS server flood na ho."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a crawler for 1B pages/month. Walk through the architecture and the key bottlenecks.",
+      "answer": "Numbers pehle: 1B/30 din ≈ 400 pages/sec average, peak 800 QPS. Components: seed URLs → URL frontier → downloader (DNS cache, timeout, geo-distributed) → parser → content-seen (hash dedupe) → storage + URL extractor → URL filter → URL-seen → frontier. Frontier do-level: front queues priority (PageRank/update frequency) ke liye, back queues politeness ke liye (ek host ek request at a time + delay). Bottlenecks: DNS (cache chahiye), politeness delays (per-host queues), duplicate storage (hash index 30PB ke liye bloom filter + sharded storage), aur robots.txt rate limits. Scale: workers stateless, consistent hashing se URLs baantе hain."
+    },
+    {
+      "q": "How do you handle freshness — deciding when to crawl a page again?",
+      "answer": "Har URL ke saath last-crawl time aur change history rakho. Agar page frequently badalti hai (news), interval chhota — ghanton mein. Static blog post ko hafton/maheene mein. Simple approach: expected change rate estimate karo (jo pehle kitni baar badla uske basis par) aur usi ke ulta proportional interval schedule karo. Priority queues mein 'due' pages pehle nikalti hain. Isko crawler budget ke andar manage kara — na fresh nahi ho, na bandwidth waste ho."
+    },
+    {
+      "q": "What happens when a crawler hits a huge site with a spider trap? How do you detect and escape?",
+      "answer": "Spider traps infinite URLs generate karte hain (calendar, session ids, /next/next). Defenses: (1) URL length limit; (2) per-host depth limit; (3) same path ke repeated patterns ko dedupe (sirf query param variations ab infinite hain to normalize); (4) content hash — agar same content dobara mila to us host ka rate kaato; (5) politeness delay + max pages per host per hour. Detection: host-wise stats (pages fetched, URL growth rate) monitor karo — agar ek host total crawl ka badā hissa kha raha hai to throttle karo."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "crawl-trace",
+      "text": "Seed = ['a.com'] lo. Fetch results: a.com → links: b.com, c.com; b.com → links: a.com, d.com; c.com → links: d.com. BFS order likho aur 'seen' set mein har step par kya tha dikhao.",
+      "hint": "Seen check enqueue par karo, toh repeated crawl nahi hoga."
+    },
+    {
+      "id": "frontier-design",
+      "text": "20 hosts hain aur har host ki 100 URLs. Politeness rule: ek host par ek waqt mein ek request, 1 sec gap. Kitne workers minimum chahiye taaki sab hosts kaam karen? Aur agar priority queue lagana hai, to draw karo ki front aur back queues kahan baithte hain.",
+      "hint": "Kisi bhi instant par har host ki ek request pending ho sakti hai — to ek host ready nahi ho to worker idle nahi baithna chahiye."
+    },
+    {
+      "id": "robots-check",
+      "text": "robots.txt ka 5-line sample likho jo disallow kare: /admin, /search, aur .pdf files. Phir batao crawler ko ye parse karke fetch se pehle apply karna chahiye — kyun?",
+      "hint": "robots.txt per-host hota hai aur crawl se pehle check hota hai; ise cache karo."
+    },
+    {
+      "id": "storage-estimate",
+      "text": "Ek page average 100KB hai. 1B pages/month aur 5 saal retention — total storage estimate karo (PB mein). Agar compress ratio 3x hai to?",
+      "hint": "1B × 100KB = 100 TB/month. 5 saal = 60 maheene."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "bfs-crawler",
+      "title": "BFS crawler with URL dedupe",
+      "brief": "`crawl(seedUrls, fetchPage)` banao. `fetchPage(url)` ek object lautata hai `{ links: [...] }`. BFS order mein crawl karo, har URL ko sirf ek baar visit karo, aur visited URLs ki array return karo. Jo link already seen ho, use queue mein mat daalo.",
+      "starterCode": "function crawl(seedUrls, fetchPage) {\n  const frontier = [...seedUrls]\n  const seen = new Set()\n  const visited = []\n  // TODO: FIFO loop → seen check → fetchPage → links enqueue\n  return visited\n}",
+      "tests": [
+        "const pages = { 'a': { links: ['b'] }, 'b': { links: [] } }\nconst out = crawl(['a'], (u) => pages[u])\nassert.equal(out.join(','), 'a,b', 'BFS order a phir b')",
+        "const pages = { 'a': { links: ['b', 'c'] }, 'b': { links: ['d'] }, 'c': { links: ['d'] }, 'd': { links: [] } }\nconst out = crawl(['a'], (u) => pages[u])\nassert.equal(out.length, 4, 'unique pages: a, b, c, d')",
+        "const pages = { 'a': { links: ['a', 'b'] }, 'b': { links: ['a'] } }\nconst out = crawl(['a'], (u) => pages[u])\nassert.equal(out.join(','), 'a,b', 'self-link aur cycle ka infinite loop nahi')",
+        "const pages = { 'x': { links: ['y'] }, 'y': { links: [] }, 'm': { links: [] } }\nconst out = crawl(['x', 'm'], (u) => pages[u])\nassert.equal(out.length, 3, 'multiple seeds dono crawl hon')"
+      ],
+      "solution": "function crawl(seedUrls, fetchPage) {\n  const frontier = [...seedUrls]\n  const seen = new Set()\n  const visited = []\n\n  while (frontier.length > 0) {\n    const url = frontier.shift()\n    if (seen.has(url)) continue\n    seen.add(url)\n\n    const page = fetchPage(url)\n    visited.push(url)\n\n    for (const link of page.links ?? []) {\n      if (!seen.has(link)) frontier.push(link)\n    }\n  }\n  return visited\n}"
+    },
+    {
+      "id": "content-deduper",
+      "title": "Content hash deduper",
+      "brief": "`ContentDeduper` banao: `isNew(html)` pehli baar content aaye to true, dobara same content aaye to false return kare. Content ka hash nikaal ke Set mein store karo — HTML ka leading/trailing whitespace trim karna zaroori hai.",
+      "starterCode": "class ContentDeduper {\n  constructor() {\n    this.hashes = new Set()\n  }\n\n  isNew(html) {\n    // TODO: trim → hash → agar already hai to false, warna store + true\n  }\n}",
+      "tests": [
+        "const d = new ContentDeduper()\nassert.equal(d.isNew('<p>hi</p>'), true, 'pehli baar naya content')",
+        "const d = new ContentDeduper()\nd.isNew('<p>hi</p>')\nassert.equal(d.isNew('<p>hi</p>'), false, 'same content duplicate hai')",
+        "const d = new ContentDeduper()\nd.isNew('<p>hi</p>')\nassert.equal(d.isNew('  <p>hi</p>  '), false, 'whitespace ignore hone chahiye')",
+        "const d = new ContentDeduper()\nd.isNew('<p>hi</p>')\nassert.equal(d.isNew('<p>bye</p>'), true, 'alag content naya hai')"
+      ],
+      "solution": "class ContentDeduper {\n  constructor() {\n    this.hashes = new Set()\n  }\n\n  isNew(html) {\n    const trimmed = html.trim()\n    let h = 0x811c9dc5\n    for (let i = 0; i < trimmed.length; i++) {\n      h ^= trimmed.charCodeAt(i)\n      h = Math.imul(h, 0x01000193) >>> 0\n    }\n    const hash = h >>> 0\n    if (this.hashes.has(hash)) return false\n    this.hashes.add(hash)\n    return true\n  }\n}"
+    }
+  ]
+}

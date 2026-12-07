@@ -1,0 +1,126 @@
+{
+  "quiz": [
+    {
+      "q": "`serverIndex = hash(key) % N` wale approach ki sabse badi problem kya hai?",
+      "options": [
+        "Memory bahut zyada lagti hai",
+        "N (server count) change hote hi zyada-tar keys dobara baantni padti hain",
+        "Hash function collisions allow nahi karta",
+        "Single server par hi chal sakta hai"
+      ],
+      "answer": 1,
+      "why": "Server add/remove = N badla = sabhi keys ka modulo badal gaya → lagbhag 80% keys shift, cache miss ki bauchhar. Memory ka isse koi lena-dena nahi."
+    },
+    {
+      "q": "Consistent hashing ring mein hash space ki range kitni hoti hai (SHA-1 jaise hash function ke saath)?",
+      "options": [
+        "0 se 255",
+        "0 se 2^32 − 1",
+        "0 se 2^160 − 1",
+        "0 se 2^64 − 1"
+      ],
+      "answer": 2,
+      "why": "SHA-1 160-bit hash deta hai, isliye range 0 se 2^160−1, aur dono ends ko mila kar ek continuous ring ban jaati hai."
+    },
+    {
+      "q": "Koi key ka server kaunsa decide karne ka sahi tareeka kya hai?",
+      "options": [
+        "Ring par anti-clockwise chalo jab tak pehla server na mile",
+        "Ring par clockwise chalo jab tak pehla server na mile",
+        "Sabse paas wala server dono taraf dhoondo",
+        "Server count se modulo kar lo"
+      ],
+      "answer": 1,
+      "why": "Clockwise traversal = pehli server position jo hash(key) se aage dikhe wahi node. Modulo wala to purana dard hai; anti-clockwise consistent definition nahi hai."
+    },
+    {
+      "q": "Naya server ring par add hua to kitni keys redistribute hoti hain?",
+      "options": [
+        "Saari keys — warna mapping toot jayegi",
+        "Sirf ek fraction (naye server aur uske predecessor ke beech wali range)",
+        "Koi bhi keys nahi",
+        "Sirf naye keys jo abhi aayi hain"
+      ],
+      "answer": 1,
+      "why": "Sirf affected range — naye node se lekar anti-clockwise pehle purane node tak — wahi keys move hoti hain (~1/N fraction). Baaki sab untouched, yahi consistent hashing ka fayda hai."
+    },
+    {
+      "q": "Virtual nodes ka main fayda kya hai?",
+      "options": [
+        "Lookup speed 10x badh jaati hai",
+        "Ring memory bahut kam lagti hai",
+        "Key distribution barabar ho jaati hai (standard deviation chhoti hoti hai)",
+        "Keys encrypt ho jaati hain"
+      ],
+      "answer": 2,
+      "why": "Har server ki multiple positions se uski presence poore ring par phail jaati hai — uneven partition aur non-uniform distribution dono solve, kyunki standard deviation kam hoti hai. Lookup ka isse koi seedha fayda nahi."
+    },
+    {
+      "q": "Kisi server ko ring se remove karo — uski keys kahan jati hain?",
+      "options": [
+        "Predecessor node par, jo pehle se thi",
+        "Next (clockwise) node par",
+        "Sab nodes ke beech barabar baant jati hain",
+        "Khatam — keys delete ho jaati hain"
+      ],
+      "answer": 1,
+      "why": "Removed node ki range (usse lekar uske predecessor tak) uske baad clockwise jo pehla node milta hai usko chali jaati hain — sirf wahi fraction affect hota hai."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Explain consistent hashing and why it is better than hash(key) % N.",
+      "answer": "Consistent hashing mein ek continuous ring hoti hai — hash space 0 se 2^160−1 (SHA-1), ends join karke circle. Servers bhi usi hash function se ring par baithte hain, aur key ka server decide hota hai clockwise traversal se: hash(key) se aage pehli server position. Problem with hash % N: N change hote hi sab keys ka modulo badal jata hai — 4 se 5 servers par lagbhag 80% keys shift hoti hain, cache miss aur overload dono. Ring mein add/remove par sirf affected range (naya node se predecessor tak) move hoti hai, ~1/N fraction — 100 keys par 3 se 4 servers to sirf ~25 keys. Plus virtual nodes se distribution bhi balance rehti hai. Yahi Amazon DynamoDB, Cassandra, Discord aur Akamai mein use hota hai."
+    },
+    {
+      "q": "What are virtual nodes, and why do we need them?",
+      "answer": "Virtual nodes = ek physical server ki ring par ek se zyada positions (jaise s1#0, s1#1 … s1#99). Zaroorat do problems ki wajah se: (1) Uneven partition sizes — basic ring mein 3 servers ke ranges alag-alag size ke ho sakte hain (ek ke paas 50% ring), (2) Non-uniform key distribution — key hashing se kuch servers ko bahut zyada keys mil sakti hain, hotspot ban jata hai. Virtual nodes se har server ki presence poore ring par phail jaati hai aur standard deviation chhoti hoti hai — jaise-jaise virtual nodes badhte hain distribution aur barabar hota hai. Extra fayda: heterogeneous hardware par heavy server ko zyada virtual nodes de sakte ho. Cost: ring thodi badi (memory + thoda sa lookup overhead), jo aaj kal negligible hai."
+    },
+    {
+      "q": "A server is added to the ring. Exactly which keys move, and how many?",
+      "answer": "Sirf wahi keys move hoti hain jo removed/added node aur uske predecessor ke beech ki range mein padti hain. Add case: naya node S4 ring par aaya S3 ke baad — range S3 se S4 (anti-clockwise) tak S4 ko chali jaati hai. Remove case: S1 gaya — uski range S0 (predecessor) se S1 tak, keys next clockwise node S2 par shift hoti hain. Count: approximately total keys ÷ N — 100 keys aur 3→4 servers to ~25 keys; hash(key) % N wale tareeke mein yehi ~80 keys hoti. Practically balance check karte ho: virtual nodes (100 per server) hain to kisi server par disproportionate load nahi aata. Ye 2 line ka answer interviewer ko turant samajh aa jata hai."
+    },
+    {
+      "q": "Where is consistent hashing used in real-world systems?",
+      "answer": "Lesson ke examples: Amazon DynamoDB, Apache Cassandra, Discord, Akamai CDN, aur Maglev Load Balancer. Pattern common hai: jab bhi data ya requests ko nodes par distribute karna ho aur nodes aate-jaate rahenge, wahiin lagta hai. DynamoDB/Cassandra mein partition keys ko ring par map karna (node add par minimal reshuffle). Discord mein user ke messages ka shard placement. Akamai CDN mein edge caches par content mapping. Maglev mein load balancer backend selection — connection churn par bhi sessions stable rehte hain. Interview mein 2 naam + 1 line context do — 'Cassandra partitions par, Maglev load balancing par' — credibility turant set ho jati hai."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "modulo-math",
+      "text": "Proof nikaalo ki 4 servers se 5 servers par ~80% keys kyun shift hoti hain: har key ke liye likho kab `hash % 4 === hash % 5` (shift nahi hogi), 0–19 ke residues par check karo ki sirf kitne residues match karte hain, aur percentage nikalo.",
+      "hint": "20 ka lcm hai (4 × 5) — har 20 residues mein se kitne aise jahan dono modulo same hain? Phir 100% minus wo."
+    },
+    {
+      "id": "ring-walkthrough",
+      "text": "Simplified ring 0–99 (99 ke baad 0 par wrap). Servers: s1 = 10, s2 = 40, s3 = 70. Key positions 5, 45, 75, 95 ke liye likho kaunsa server milega (clockwise rule). Phir s2 remove karo — kaunsi range ki keys move hongi aur kahan.",
+      "hint": "Clockwise = barhte hue pehla server jo position se bada ya barabar ho; wrap-around ka matlab 95 → 10 wala s1."
+    },
+    {
+      "id": "vnode-tuning",
+      "text": "3 servers × 100 virtual nodes vs 3 servers × 1000 virtual nodes — kya fark padta hai? Balance, memory aur lookup cost teeno angles se 3-4 line likho, aur ek practical number bolo ki 100 kyun kaafi hai.",
+      "hint": "Standard deviation ~ 1/√(nodes) se kam hota hai — 100 se pehle hi distribution kaafi stable ho jati hai."
+    },
+    {
+      "id": "real-world-mapping",
+      "text": "Lesson ke 5 real-world systems (DynamoDB, Cassandra, Discord, Akamai CDN, Maglev Load Balancer) — har ek ke liye 1 line likho ki consistent hashing unke context mein kya distribute kar raha hai (data partition, cache placement, backend selection, …). Apna reasoning likhna hai, guess bhi chalega — saath mein batao kaunse system mein 'node hatne par minimal disturbance' sabse critical hai aur kyun.",
+      "hint": "Socho: kis system par data stored hai vs kis par sirf routing hoti hai — dard alag hai."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "consistent-hash-ring",
+      "title": "ConsistentHashRing — apna ring banao",
+      "brief": "Class `ConsistentHashRing` implement karo: `constructor(vnodes = 100)` — har node ko ring par `vnodes` virtual positions milti hain (`node#0`, `node#1` … `node#(vnodes-1)`). `addNode(node)` node add kare (duplicate add ignore ho); `removeNode(node)` sirf us node ki saari positions hata de; `getNode(key)` clockwise rule se node name return kare (pehli position jo `hash(key)` se barabar ya uske aage ho, warna wrap-around ke shuru par), aur ring khali ho to `null`. Hash function tum khud chuno (FNV-1a/djb2 koi bhi) — deterministically chalna chahiye, `Date.now()`/`Math.random()` nahi.",
+      "starterCode": "function hashKey(str) {\n  // TODO: deterministic hash likho (FNV-1a ya djb2) — koi bhi shuru ka technique chalegi\n}\n\nclass ConsistentHashRing {\n  constructor(vnodes = 100) {\n    this.vnodes = vnodes\n    // TODO: sorted ring [{ pos, node }] + active nodes ka set\n  }\n\n  addNode(node) {\n    // TODO: node ke vnodes positions sorted jagah insert karo (duplicate node ignore)\n  }\n\n  removeNode(node) {\n    // TODO: sirf us node ki saari positions hata do\n  }\n\n  getNode(key) {\n    // TODO: hash(key) → clockwise pehli position (wrap-around ke saath); ring khali → null\n  }\n}",
+      "tests": [
+        "const r = new ConsistentHashRing(50)\n;['a', 'b', 'c'].forEach(n => r.addNode(n))\nconst node = r.getNode('user:42')\nassert(node === r.getNode('user:42'), 'same key hamesha same node par jaani chahiye')\nassert(['a', 'b', 'c'].includes(node), 'node wahi list ka hona chahiye jo add kiya tha')",
+        "const r = new ConsistentHashRing()\nassert.equal(r.getNode('x'), null, 'ring khali hai to null aana chahiye (undefined nahi)')",
+        "const r = new ConsistentHashRing(50)\n;['a', 'b', 'c', 'd'].forEach(n => r.addNode(n))\nconst keys = Array.from({ length: 200 }, (_, i) => 'key-' + i)\nconst before = keys.map(k => r.getNode(k))\nr.removeNode('b')\nconst after = keys.map(k => r.getNode(k))\nlet changed = 0\nfor (let i = 0; i < keys.length; i++) if (before[i] !== after[i]) changed++\nassert(changed > 0, 'b hatane par kuch keys to shift hongi hi')\nassert(changed < keys.length, 'SAARI keys shift hona = purana modulo wala dard, ye consistent hashing nahi')\nassert(before.every((n, i) => n !== 'b' || after[i] !== before[i]), 'jo keys shift hui unme se sab pahle b par thi')\nassert(before.every((n, i) => n === 'b' || after[i] === before[i]), 'jo keys b par nahi thi wo bilkul untouched rehni chahiye')",
+        "const r = new ConsistentHashRing(20)\nr.addNode('a')\nr.addNode('a')  // duplicate — ignore hona chahiye\nassert.equal(r.getNode('k1'), 'a', 'single node = saari keys usi par')\nr.removeNode('a')\nassert.equal(r.getNode('k1'), null, 'aakhri node hat gaya to ring khali')\nr.addNode('a')\nr.addNode('b')\nconst n = r.getNode('k1')\nassert(['a', 'b'].includes(n), 'wapas add karne par ring dobara chalni chahiye')",
+        "const r = new ConsistentHashRing(100)\n;['a', 'b', 'c', 'd'].forEach(n => r.addNode(n))\nconst keys = Array.from({ length: 400 }, (_, i) => 'user:' + i)\nconst counts = { a: 0, b: 0, c: 0, d: 0 }\nfor (const k of keys) counts[r.getNode(k)]++\nfor (const name of ['a', 'b', 'c', 'd']) {\n  assert(counts[name] >= 20, `virtual nodes ke bawajood ${name} ko bahut kam keys mili (${counts[name]})`)\n  assert(counts[name] <= 220, `${name} par hotspot ban gaya (${counts[name]} keys) — distribution balance honi chahiye`)\n}"
+      ],
+      "solution": "function hashKey(str) {\n  // FNV-1a — deterministic, npm kuch nahi chahiye\n  let h = 0x811c9dc5\n  for (let i = 0; i < str.length; i++) {\n    h ^= str.charCodeAt(i)\n    h = Math.imul(h, 0x01000193) >>> 0\n  }\n  return h >>> 0\n}\n\nclass ConsistentHashRing {\n  constructor(vnodes = 100) {\n    this.vnodes = vnodes\n    this.ring = []          // [{ pos, node }] — pos ke hisaab se sorted\n    this.nodes = new Set()\n  }\n\n  addNode(node) {\n    if (this.nodes.has(node)) return  // duplicate add ignore\n    this.nodes.add(node)\n    for (let i = 0; i < this.vnodes; i++) {\n      const pos = hashKey(node + '#' + i)   // virtual node position\n      let lo = 0, hi = this.ring.length\n      while (lo < hi) {                      // sorted position dhoondho\n        const mid = (lo + hi) >> 1\n        if (this.ring[mid].pos < pos) lo = mid + 1\n        else hi = mid\n      }\n      this.ring.splice(lo, 0, { pos, node })\n    }\n  }\n\n  removeNode(node) {\n    if (!this.nodes.has(node)) return\n    this.nodes.delete(node)\n    this.ring = this.ring.filter(e => e.node !== node)  // sirf uski entries gayi\n  }\n\n  getNode(key) {\n    if (this.ring.length === 0) return null\n    const h = hashKey(key)\n    let lo = 0, hi = this.ring.length\n    while (lo < hi) {                          // clockwise: pehli pos >= h\n      const mid = (lo + hi) >> 1\n      if (this.ring[mid].pos < h) lo = mid + 1\n      else hi = mid\n    }\n    if (lo === this.ring.length) lo = 0       // wrap-around — ring ke shuru par\n    return this.ring[lo].node\n  }\n}"
+    }
+  ]
+}

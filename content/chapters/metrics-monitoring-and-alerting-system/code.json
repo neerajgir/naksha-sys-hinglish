@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "time-series-store",
+      "title": "Time-series store — append, range query, rollup",
+      "note": "Point (timestamp, value) append hota hai. Rollup downsampled views banata hai.",
+      "code": "class TimeSeries {\n  constructor() { this.points = [] } // [{ t, v }]\n\n  add(t, v) { this.points.push({ t, v }) }\n\n  range(from, to) {\n    return this.points.filter((p) => p.t >= from && p.t <= to)\n  }\n\n  rollup(bucketMs) {\n    const buckets = new Map()\n    for (const p of this.points) {\n      const b = Math.floor(p.t / bucketMs) * bucketMs\n      const cur = buckets.get(b) ?? { sum: 0, n: 0 }\n      cur.sum += p.v; cur.n++\n      buckets.set(b, cur)\n    }\n    return [...buckets.entries()]\n      .sort((a, b) => a[0] - b[0])\n      .map(([t, agg]) => ({ t, v: agg.sum / agg.n }))\n  }\n}\n\nconst cpu = new TimeSeries()\ncpu.add(1000, 50); cpu.add(2000, 60); cpu.add(3000, 90)\ncpu.rollup(2000) // [{t:0,v:55},{t:2000,v:90}]\n"
+    },
+    {
+      "id": "bucket-counter",
+      "title": "Window counter — click aggregation bucket",
+      "note": "Ad har minute bucket mein count. Late aaye to wahi bucket (event time), processing time nahi.",
+      "code": "class BucketCounter {\n  constructor() { this.counts = new Map() } // `${ad}:${bucket}` -> n\n\n  incr(adId, ts, windowMs = 60000) {\n    const bucket = Math.floor(ts / windowMs) * windowMs\n    const key = adId + ':' + bucket\n    this.counts.set(key, (this.counts.get(key) ?? 0) + 1)\n  }\n\n  countInWindow(adId, fromBucket, toBucket, windowMs = 60000) {\n    let total = 0\n    for (let b = fromBucket; b <= toBucket; b += windowMs) {\n      total += this.counts.get(adId + ':' + b) ?? 0\n    }\n    return total\n  }\n\n  topK(bucket, k = 100) {\n    return [...this.counts.entries()]\n      .filter(([key]) => key.endsWith(':' + bucket))\n      .map(([key, n]) => ({ adId: key.split(':')[0], count: n }))\n      .sort((a, b) => b.count - a.count)\n      .slice(0, k)\n  }\n}\n\nconst c = new BucketCounter()\nc.incr('ad1', 1000); c.incr('ad1', 2000); c.incr('ad2', 1500)\nc.countInWindow('ad1', 0, 60000) // 2\nc.topK(0) // [{adId:'ad1',count:2},{adId:'ad2',count:1}]\n"
+    },
+    {
+      "id": "interval-booking",
+      "title": "Room-night occupancy — overlap without double booking",
+      "note": "Har night ek row. Check `count < capacity` per night; increment atomic.",
+      "code": "class RoomNights {\n  constructor() { this.byRoom = new Map() } // roomId -> Map(dateStr -> count)\n\n  nightsBetween(start, end) {\n    const out = []\n    for (let d = new Date(start); d < new Date(end); d.setDate(d.getDate() + 1)) {\n      out.push(d.toISOString().slice(0, 10))\n    }\n    return out\n  }\n\n  available(roomId, start, end, capacity) {\n    const nights = this.byRoom.get(roomId) ?? new Map()\n    return this.nightsBetween(start, end)\n      .every((d) => (nights.get(d) ?? 0) < capacity)\n  }\n\n  reserve(roomId, start, end) {\n    if (!this.byRoom.has(roomId)) this.byRoom.set(roomId, new Map())\n    const nights = this.byRoom.get(roomId)\n    for (const d of this.nightsBetween(start, end)) {\n      nights.set(d, (nights.get(d) ?? 0) + 1)\n    }\n  }\n\n  release(roomId, start, end) {\n    const nights = this.byRoom.get(roomId)\n    if (!nights) return\n    for (const d of this.nightsBetween(start, end)) {\n      nights.set(d, Math.max(0, (nights.get(d) ?? 0) - 1))\n    }\n  }\n}\n\nconst r = new RoomNights()\nr.reserve('R1', '2026-08-10', '2026-08-12') // nights: 10, 11\nr.available('R1', '2026-08-11', '2026-08-13', 1) // false — 11 full\nr.available('R1', '2026-08-12', '2026-08-13', 1) // true — checkout day free\n"
+    }
+  ]
+}

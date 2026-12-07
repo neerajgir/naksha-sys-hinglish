@@ -1,0 +1,34 @@
+{
+  "snippets": [
+    {
+      "id": "frequency-table-builder",
+      "title": "Frequency Table — aggregators ka kaam",
+      "note": "Analytics logs se har query ka count nikaalo aur popularity ke hisaab se descending sort karo.",
+      "code": "// Aggregator logs ko frequency table mein badalta hai\nfunction buildFrequencyTable(logs) {\n  const freq = new Map()\n  for (const q of logs) {\n    const key = String(q).toLowerCase()\n    freq.set(key, (freq.get(key) || 0) + 1)\n  }\n  // popularity descending\n  return [...freq.entries()]\n    .sort((a, b) => b[1] - a[1])\n    .map(([query, count]) => ({ query, count }))\n}\n\nbuildFrequencyTable(['twitter', 'twitch', 'twitter', 'tiktok'])\n// [\n//   { query: 'twitter', count: 2 },\n//   { query: 'twitch', count: 1 },\n//   { query: 'tiktok', count: 1 }\n// ]"
+    },
+    {
+      "id": "trie-topk-basic",
+      "title": "Trie — prefix se top-k suggestions",
+      "note": "Prefix node dhoondo, subtree traverse karo, frequency se sort karke top 5 lo.",
+      "code": "class TrieNode {\n  constructor() {\n    this.children = new Map()\n    this.freq = 0 // complete query par frequency, warna 0\n  }\n}\n\nclass Trie {\n  constructor() { this.root = new TrieNode() }\n\n  insert(word, freq) {\n    let node = this.root\n    for (const ch of word) {\n      if (!node.children.has(ch)) node.children.set(ch, new TrieNode())\n      node = node.children.get(ch)\n    }\n    node.freq = freq\n  }\n\n  topK(prefix, k) {\n    let node = this.root\n    for (const ch of prefix) {\n      node = node.children.get(ch)\n      if (!node) return [] // prefix hi nahi mila\n    }\n    const out = []\n    // subtree traverse — saare valid queries collect\n    const walk = (n, path) => {\n      if (n.freq > 0) out.push({ word: path, freq: n.freq })\n      for (const [ch, child] of n.children) walk(child, path + ch)\n    }\n    walk(node, prefix)\n    // frequency descending; tie par alphabetical (deterministic)\n    out.sort((a, b) => b.freq - a.freq || (a.word < b.word ? -1 : 1))\n    return out.slice(0, k).map((x) => x.word)\n  }\n}\n\nconst t = new Trie()\nt.insert('twitter', 90000)\nt.insert('twitch', 80000)\nt.insert('twice', 30000)\nt.topK('tw', 5) // ['twitter', 'twitch', 'twice']"
+    },
+    {
+      "id": "trie-topk-node-cache",
+      "title": "Cached Trie — har node par precomputed top-k",
+      "note": "Build waqt hi har node ke top-k bana do — read path par traversal aur sort dono bach jate hain.",
+      "code": "const K = 5\n\n// Build ke waqt har node par top-k precompute karo (post-order)\nfunction precomputeTopK(node) {\n  const all = []\n  if (node.word !== undefined && node.freq > 0) all.push({ word: '', freq: node.freq })\n  for (const ch of Object.keys(node.children)) {\n    const childTops = precomputeTopK(node.children[ch])\n    // child ke top-k mein se hi node ka top-k aayega — baaki kabhi nahi chahiye\n    for (const r of childTops) all.push({ word: ch + r.word, freq: r.freq })\n  }\n  all.sort((a, b) => b.freq - a.freq || (a.word < b.word ? -1 : 1))\n  node.top = all.slice(0, K)\n  return node.top\n}\n\n// Read path: prefix node par jao aur uska top-k seedha lo — sort nahi\nfunction suggestCached(prefixNode, prefix, k) {\n  return prefixNode.top.slice(0, k).map((x) => prefix + x.word)\n}\n\nconst node = {\n  // 'tw' ke baad wala prefix node\n  word: undefined, freq: 0, children: {\n    o: { word: 'two', freq: 100, children: {} },\n    i: { word: undefined, freq: 0, children: {\n      c: { word: undefined, freq: 0, children: {\n        e: { word: 'twice', freq: 30, children: {} }\n      } }\n    } },\n    e: { word: undefined, freq: 0, children: {\n      e: { word: undefined, freq: 0, children: {\n        t: { word: 'tweet', freq: 20, children: {} }\n      } }\n    } }\n  }\n}\nprecomputeTopK(node)\n// node.top = [{ word: 'o', freq: 100 }, { word: 'ice', freq: 30 }, { word: 'et', freq: 20 }]\n// suggestCached(node, 'tw', 5) -> ['two', 'twice', 'tweet']"
+    },
+    {
+      "id": "prefix-normalize-limit",
+      "title": "Prefix Normalize + 50-char Limit",
+      "note": "Lowercase karo aur prefix ko 50 characters par kaato — search space chhota, matching bhi requirement ke andar.",
+      "code": "const MAX_PREFIX = 50 // log lamba type nahi karte\n\nfunction normalizePrefix(input) {\n  let p = String(input).toLowerCase() // requirement: sirf lowercase\n  p = p.replace(/[^a-z0-9 ]/g, '')    // baaki characters hata do\n  return p.slice(0, MAX_PREFIX)       // search space cap\n}\n\nnormalizePrefix('TWit@ch!!') // 'twitch'\nnormalizePrefix('x'.repeat(80)).length // 50 — limit lag gayi"
+    },
+    {
+      "id": "prefix-shard-router",
+      "title": "Shard Map Manager — prefix range routing",
+      "note": "Trie nodes ko prefix ranges (a-m, n-z) mein baanto aur request ko sahi server par bhejo.",
+      "code": "// Shard map manager: prefix range -> server\nconst SHARD_MAP = [\n  { from: 'a', to: 'm', server: 'trie-1' },\n  { from: 'n', to: 'z', server: 'trie-2' }\n]\n\nfunction routePrefix(prefix) {\n  const p = String(prefix).toLowerCase()\n  if (!p) return null\n  const first = p[0]\n  const shard = SHARD_MAP.find((s) => first >= s.from && first <= s.to)\n  return shard ? shard.server : null // unknown prefix par null\n}\n\nroutePrefix('twitter') // 'trie-2' — 'n-z' range\nroutePrefix('amazon')  // 'trie-1' — 'a-m' range\n// Uneven load ho to range chhoti karo: aa-ag, ah-an jaise sub-ranges"
+    }
+  ]
+}

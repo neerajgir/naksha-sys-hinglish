@@ -1,0 +1,16 @@
+{
+  "snippets": [
+    {
+      "id": "event-fold",
+      "title": "Event sourcing fold",
+      "note": "Balance = events ka fold. Replay se exact state — audit + recovery dono.",
+      "code": "function balanceOf(events, account) {\n  let bal = 0\n  for (const e of events) {\n    if (e.account !== account) continue\n    bal += e.type === 'credit' ? e.amount : -e.amount\n  }\n  return bal\n}\n\nfunction projectBalances(events) {\n  const out = {}\n  for (const e of events) {\n    out[e.account] = (out[e.account] ?? 0) + (e.type === 'credit' ? e.amount : -e.amount)\n  }\n  return out\n}\n\nconst ev = [\n  { type: 'credit', account: 'A', amount: 100 },\n  { type: 'debit', account: 'A', amount: 30 },\n  { type: 'credit', account: 'B', amount: 30 },\n]\nbalanceOf(ev, 'A') // 70\nprojectBalances(ev) // { A: 70, B: 30 }\n"
+    },
+    {
+      "id": "idempotent-wallet",
+      "title": "Idempotent wallet transfer",
+      "note": "transaction_id = idempotency key. Duplicate par kuch nahi hita — safe retry.",
+      "code": "class Wallet {\n  constructor(balances) {\n    this.balances = { ...balances }\n    this.applied = new Set()\n  }\n\n  transfer(from, to, amount, txId) {\n    if (this.applied.has(txId)) return false // pehle apply ho chuka\n    const bal = this.balances[from] ?? 0\n    if (bal < amount) return false\n    this.applied.add(txId)\n    this.balances[from] = bal - amount\n    this.balances[to] = (this.balances[to] ?? 0) + amount\n    return true\n  }\n\n  balanceOf(account) { return this.balances[account] ?? 0 }\n}\n\nconst w = new Wallet({ A: 100, B: 0 })\nw.transfer('A', 'B', 30, 'tx1') // true\nw.transfer('A', 'B', 30, 'tx1') // false — duplicate\nw.balanceOf('B') // 30\n"
+    }
+  ]
+}

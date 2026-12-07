@@ -1,0 +1,86 @@
+{
+  "quiz": [
+    {
+      "q": "Email system mein metadata aur blob alag kyun rakhete hain?",
+      "options": ["Backup easy hota hai", "Metadata DB fast operations, blobs object store mein — dono ka scale pattern alag", "SMTP ke liye", "Search ke liye"],
+      "answer": 1,
+      "why": "Headers/folders DB mein (fast queries), body/attachments S3-like store mein (cheap, scale). Pointer hi DB row mein rehta hai."
+    },
+    {
+      "q": "MX record kya karta hai?",
+      "options": ["User password store karta hai", "Recipient domain ke mail servers DNS se dhoondta hai", "Spam filter hai", "Attachment encode karta hai"],
+      "answer": 1,
+      "why": "SMTP delivery se pehle MX lookup se destination mail server milta hai."
+    },
+    {
+      "q": "IMAP vs POP farq?",
+      "options": ["IMAP sirf mobile", "POP download + server se delete; IMAP emails server par rakhe (state sync)", "POP HTTP hai", "IMAP attachments nahi deta"],
+      "answer": 1,
+      "why": "IMAP modern clients ke liye — read/unread server par consistent. POP legacy single-device model hai."
+    },
+    {
+      "q": "Email storage estimate (1B users, recv 40/day, 50KB metadata)?",
+      "options": ["7.3TB/year", "730PB/year metadata (attachments alag ~1460PB/yr)", "73TB/year", "7.3EB/year"],
+      "answer": 1,
+      "why": "1B×40×50KB = 2TB/day → 730PB/yr. 20% attachments 500KB → 1460PB/yr extra."
+    },
+    {
+      "q": "Deliverability kya hai?",
+      "options": ["Delivery speed", "Inbox placement — reputation, DKIM/SPF auth, throttling, bounce/spam rates", "Database replication", "Attachment size"],
+      "answer": 1,
+      "why": "Authentication, warmup, complaint rates decide karte hain mail inbox mein jayega ya spam. IP blacklist common pitfall hai."
+    },
+    {
+      "q": "Send rate estimate (1B users × 10/day)?",
+      "options": ["~116/sec", "~100K/sec", "1M/sec", "10K/sec"],
+      "answer": 1,
+      "why": "10B ÷ 86400 ≈ 116K → ~100K/sec order."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a distributed email service like Gmail for 1B users. Cover storage math and deliverability.",
+      "answer": "Scope: auth out-of-scope, SMTP/IMAP/POP legacy + HTTP modern, attachments yes. Math: send 10/day × 1B = ~100K/sec; recv 40/day × 50KB metadata = 2TB/day → 730PB/yr; 20% × 500KB attachments → 1460PB/yr. Design: metadata DB (sharded user_id, folders/labels/read state) separate from blob store (S3-like object storage, pointer in metadata). Send API POST /messages → validate → store metadata+blob → delivery workers: MX lookup → SMTP external; internal seedha inbox write. Fetch: IMAP/HTTP list from metadata, body blob se stream. Search: async inverted index (Elasticsearch) headers/body. Anti-spam: SPF/DKIM/DMARC verification, reputation, greylisting, ML classifier. Deliverability: warmup IPs, per-domain throttling, bounce/complaint monitoring. Availability: replicated metadata, multi-AZ blobs, delivery retry queue + DLQ."
+    },
+    {
+      "q": "How does sending to an external domain differ from internal delivery?",
+      "answer": "Internal: recipient same system mein hai — metadata inbox insert, blob deduplicated store, turant deliverable. External: MX record lookup destination domain ka, SMTP session establish, message transfer with retries; remote server accepts/rejects (greylist, reputation). Delivery eventual — retry queue exponential backoff, permanent fail par bounce notification to sender. SPF/DKIM signing outbound par zaroori taaki receiver spam na samjhe."
+    },
+    {
+      "q": "How do you implement full-text search over a billion mailboxes efficiently?",
+      "answer": "Search index alag system: har email index time headers (from/to/subject) + body tokens inverted index (term → posting list of message ids). Async ingestion: delivery ke baad indexer queue. Shard by user_id prefix. Query: term lookup + filter by user/folder/date. Trade-off: index eventual consistency (seconds lag) acceptable. Attachments text extraction (PDF/doc) optional indexing. Storage: compressed postings. Privacy: index same encryption domain metadata ke saath."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "storage-math",
+      "text": "1B users; recv 40/day, 50KB metadata; send 10/day. (a) metadata TB/day aur PB/year? (b) attachments 20% emails 500KB → PB/year? (c) send emails/sec?",
+      "hint": "1B×40×50K = 2TB/day. ×365."
+    },
+    {
+      "id": "flow-send",
+      "text": "Alice (ourmail) → Bob (gmail): steps likho — API call, MX lookup, SMTP, retry policy.",
+      "hint": "POST /messages → metadata+blob store → delivery worker MX → smtp mx.gmail.com."
+    },
+    {
+      "id": "spam-defense",
+      "text": "3 anti-spam layers likho inbound ke liye aur 2 deliverability practices outbound ke liye.",
+      "hint": "SPF/DKIM check, reputation IP list, content classifier. Outbound: throttling, warmup."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "mail-store",
+      "title": "Mail metadata + blob store",
+      "brief": "`MailStore` banao: `store({from,to,subject,body})` metadata alag, blob (body) alag rakhe aur message id return kare. `listFor(userId)` to-list mein user wale messages (metadata-only). `read(id)` metadata + body merged. `markRead(id)` read flag set kare.",
+      "starterCode": "class MailStore {\n  constructor() { this.meta = new Map(); this.blobs = new Map(); this.seq = 0 }\n  store(msg) { /* TODO */ return null }\n  listFor(userId) { /* TODO */ return [] }\n  read(id) { /* TODO */ return null }\n  markRead(id) { /* TODO */ }\n}",
+      "tests": [
+        "const m = new MailStore()\nconst id = m.store({ from: 'a@x', to: ['b@y'], subject: 'Hi', body: 'hello' })\nassert.equal(m.read(id).body, 'hello', 'body merged wapas')",
+        "const m = new MailStore()\nm.store({ from: 'a@x', to: ['b@y'], subject: 's1', body: 'x' })\nm.store({ from: 'a@x', to: ['c@z'], subject: 's2', body: 'y' })\nassert.equal(m.listFor('b@y').length, 1, 'recipient filter')",
+        "const m = new MailStore()\nconst id = m.store({ from: 'a@x', to: ['b@y'], subject: 's', body: 'x' })\nm.markRead(id)\nassert.equal(m.read(id).read, true, 'read flag set')",
+        "const m = new MailStore()\nassert.equal(m.read('missing'), null, 'missing null')"
+      ],
+      "solution": "class MailStore {\n  constructor() { this.meta = new Map(); this.blobs = new Map(); this.seq = 0 }\n  store({ from, to, subject, body }) {\n    const id = 'm' + (++this.seq)\n    this.blobs.set(id, body)\n    this.meta.set(id, { id, from, to, subject, read: false })\n    return id\n  }\n  listFor(userId) {\n    return [...this.meta.values()].filter((m) => m.to.includes(userId))\n  }\n  read(id) {\n    const meta = this.meta.get(id)\n    if (!meta) return null\n    return { ...meta, body: this.blobs.get(id) }\n  }\n  markRead(id) {\n    const meta = this.meta.get(id)\n    if (meta) meta.read = true\n  }\n}"
+    }
+  ]
+}

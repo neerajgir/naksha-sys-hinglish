@@ -1,0 +1,28 @@
+{
+  "snippets": [
+    {
+      "id": "base62-codec",
+      "title": "Base62 Encode/Decode — ID se short code",
+      "note": "62^7 = 3.5 trillion codes — unique ID daalo, 7 char ka code wapas lo (decode bhi possible).",
+      "code": "const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'\n\n// number → short code (lesson example: 2009215674938 → 'zn9edcu')\nfunction base62Encode(num) {\n  let n = BigInt(num)   // 64-bit ID bhi easily fit\n  if (n === 0n) return '0'\n  let out = ''\n  while (n > 0n) {\n    out = ALPHABET[Number(n % 62n)] + out   // 62 ka remainder → character\n    n /= 62n\n  }\n  return out\n}\n\n// short code → wapas original ID (read path mein chahiye)\nfunction base62Decode(str) {\n  let n = 0n\n  for (const ch of str) {\n    const idx = ALPHABET.indexOf(ch)\n    if (idx === -1) throw new Error('galat character: ' + ch)\n    n = n * 62n + BigInt(idx)\n  }\n  return n\n}\n\nbase62Encode(2009215674938)  // 'zn9edcu' — 13 digit ID, 7 chars mein\nbase62Decode('zn9edcu')       // 2009215674938n — round trip\nbase62Encode(61)              // 'Z' — alphabet ka aakhri character\n// 7 chars = 62^7 = 3,521,614,606,208 ≈ 3.5 trillion URLs (365B ke liye kaafi)\n"
+    },
+    {
+      "id": "url-shortener-service",
+      "title": "Shortener Service — dedupe + mapping",
+      "note": "Shortening flow ka order: pehle purana mapping check, phir unique ID, base62, store.",
+      "code": "class Shortener {\n  constructor() {\n    this.byLong = new Map()   // longURL → shortCode (dedupe ke liye)\n    this.byShort = new Map()  // shortCode → longURL (redirect ke liye)\n    this.nextId = 1\n  }\n\n  shorten(longUrl) {\n    // step 1: pehle se hai to wahi purana code return — 10:1 ratio isi se aur skewed hota hai\n    if (this.byLong.has(longUrl)) return this.byLong.get(longUrl)\n\n    // step 2: distributed unique ID generator (yahan simple counter)\n    const id = this.nextId++\n    // step 3: base62 conversion → chhota code\n    const code = base62Encode(id)\n    // step 4: <id, shortURL, longURL> store karo\n    this.byLong.set(longUrl, code)\n    this.byShort.set(code, longUrl)\n    return code\n  }\n\n  resolve(shortCode) {\n    // redirect flow: cache → DB (yahan Map = DB ka proxy)\n    return this.byShort.get(shortCode) ?? null\n  }\n}\n\nconst s = new Shortener()\nconst c1 = s.shorten('https://example.com/very/long/path?q=1')  // '1'\ns.shorten('https://example.com/very/long/path?q=1')             // '1' — same, dedupe\ns.resolve(c1)                                                    // purana longURL\n"
+    },
+    {
+      "id": "hash-collision-resolver",
+      "title": "Hash + Collision Resolution — 7 char fixed code",
+      "note": "Long URL ka hash leke pehle 7 chars lo; collision aaye to suffix append karke dobara try.",
+      "code": "const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'\n\nfunction toBase62(n) {\n  let x = n >>> 0, out = ''\n  while (x > 0) { out = ALPHABET[x % 62] + out; x = Math.floor(x / 62) }\n  return out || '0'\n}\n\n// djb2 → base62 → fixed 7 char code (CRC32/MD5/SHA-1 ki tarah hi kaam karega)\nfunction hash7(str) {\n  let h = 5381\n  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0\n  return toBase62(h).padStart(7, '0').slice(-7)\n}\n\nclass HashShortener {\n  constructor() {\n    this.store = new Map()    // code → longURL\n    this.byLong = new Map()   // longURL → code\n  }\n\n  shorten(longUrl) {\n    if (this.byLong.has(longUrl)) return this.byLong.get(longUrl)\n\n    let suffix = 0\n    let code = hash7(longUrl)\n    // collision: predefined suffix append karke dobara hash — tab tak jab tak free code na mile\n    while (this.store.has(code) && this.store.get(code) !== longUrl) {\n      suffix++\n      code = hash7(longUrl + '#' + suffix)\n    }\n\n    this.store.set(code, longUrl)\n    this.byLong.set(longUrl, code)\n    return code\n  }\n}\n\n// Fixed length milta hai (hamesha 7), par collision ka risk isi loop se hatata hai\nnew HashShortener().shorten('https://example.com/a')\n"
+    },
+    {
+      "id": "cache-first-lookup",
+      "title": "Read Path — cache-first lookup (10:1 ke liye)",
+      "note": "12K reads/sec wale read path ka rule: pehle cache, miss par DB — DB sirf cold keys dekhta hai.",
+      "code": "class ReadCache {\n  constructor(limit = 1000) {\n    this.map = new Map()   // Map iteration order insertion order — LRU ke liye perfect\n    this.limit = limit\n  }\n\n  get(key) {\n    if (!this.map.has(key)) return undefined\n    const val = this.map.get(key)\n    // LRU touch: access kiya to aakhri mein bhej do\n    this.map.delete(key)\n    this.map.set(key, val)\n    return val\n  }\n\n  set(key, val) {\n    if (this.map.has(key)) this.map.delete(key)\n    this.map.set(key, val)\n    if (this.map.size > this.limit) {\n      this.map.delete(this.map.keys().next().value)   // sabse purani entry bahar\n    }\n  }\n}\n\n// redirect lookup: cache → DB (store), aur hit rate 90%+ rakho\nfunction createRedirect(cache, db) {\n  return function lookup(shortCode) {\n    const hit = cache.get(shortCode)\n    if (hit !== undefined) return hit        // cache par DB ka load nahi\n    const row = db.get(shortCode)            // miss = cold key\n    if (row) cache.set(shortCode, row)\n    return row ?? null\n  }\n}\n\nconst cache = new ReadCache(100)\nconst db = new Map([['zn9edcu', 'https://example.com']])\nconst lookup = createRedirect(cache, db)\nlookup('zn9edcu')  // pehli baar DB se (miss)\nlookup('zn9edcu')  // ab cache se (hit)\n"
+    }
+  ]
+}

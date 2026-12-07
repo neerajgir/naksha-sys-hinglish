@@ -1,0 +1,34 @@
+{
+  "snippets": [
+    {
+      "id": "transcode-dag-stages",
+      "title": "Transcoding DAG → execution stages",
+      "note": "Ek video ke tasks ka graph banao aur usko parallel stages mein todo — DAG scheduler yahi karta hai.",
+      "code": "// DAG: taskId -> uske dependencies (jo pehle complete hone chahiye)\nconst dag = {\n  split: [],\n  'video-1080p': ['split'],\n  'video-720p': ['split'],\n  'video-480p': ['split'],\n  'audio-encode': ['split'],\n  thumbnail: ['split'],\n  watermark: ['video-1080p'],\n  package: ['video-1080p', 'video-720p', 'video-480p', 'audio-encode', 'thumbnail', 'watermark']\n}\n\nfunction toStages(dag) {\n  const indeg = {}, dependents = {}\n  for (const t in dag) indeg[t] = 0\n  for (const t in dag) {\n    for (const d of dag[t]) {\n      if (!(d in indeg)) throw new Error('unknown dependency: ' + d)\n      indeg[t]++\n      ;(dependents[d] = dependents[d] || []).push(t)\n    }\n  }\n\n  const stages = []\n  let current = Object.keys(dag).filter(t => indeg[t] === 0) // pehle jinke deps poori\n  let placed = 0\n  while (current.length) {\n    stages.push(current.slice())  // ek stage = parallel chalne wale tasks\n    placed += current.length\n    const next = []\n    for (const t of current) {\n      for (const dep of dependents[t] || []) {\n        indeg[dep]--\n        if (indeg[dep] === 0) next.push(dep)\n      }\n    }\n    current = next\n  }\n  if (placed !== Object.keys(dag).length) throw new Error('DAG mein cycle hai')\n  return stages\n}\n\ntoStages(dag)\n// [ ['split'], ['video-1080p','video-720p','video-480p','audio-encode','thumbnail'], ['watermark'], ['package'] ]\n// thumbnail ko encode ka wait nahi — yahi DAG ka fayda"
+    },
+    {
+      "id": "chunked-resumable-upload",
+      "title": "Chunked + resumable upload planner",
+      "note": "1 GB file ko 128 chunks mein baanto — connection toota toh sirf pending chunks dobara bhejo.",
+      "code": "class ChunkedUpload {\n  constructor(fileSize, chunkSize = 8 * 1024 * 1024) {\n    this.fileSize = fileSize\n    this.chunkSize = chunkSize\n    this.done = new Set()   // jo chunks server par pahunch chuke\n  }\n\n  totalChunks() {\n    return Math.ceil(this.fileSize / this.chunkSize)\n  }\n\n  pending() {\n    // ascending order — jo bache hain wahi wapas bhejo (resumable)\n    const out = []\n    for (let i = 0; i < this.totalChunks(); i++) {\n      if (!this.done.has(i)) out.push(i)\n    }\n    return out\n  }\n\n  markDone(i) {\n    if (i >= 0 && i < this.totalChunks()) this.done.add(i)\n  }\n\n  isComplete() {\n    return this.done.size === this.totalChunks()\n  }\n}\n\n// 1 GB = 1024 MB, 8 MB per chunk = 128 chunks\nconst up = new ChunkedUpload(1024 * 1024 * 1024)\nup.totalChunks()        // 128\nup.markDone(0)\nup.pending()            // [1, 2, ... 127] — sirf yahi dobara"
+    },
+    {
+      "id": "transcode-retry-queue",
+      "title": "Transcode job queue — retry vs dead letter",
+      "note": "Recoverable fail = retry (max attempts tak), non-recoverable = dead list — lesson ka error handling yahin.",
+      "code": "class TranscodeQueue {\n  constructor(maxAttempts = 3) {\n    this.pending = []    // { id, task, priority, attempts }\n    this.dead = []       // non-recoverable — yahan se aage nahi\n    this.done = 0\n    this.seq = 0\n    this.maxAttempts = maxAttempts\n  }\n\n  push(task, priority = 0) {\n    const job = { id: 'job-' + (this.seq++), task, priority, attempts: 1 }\n    this.pending.push(job)\n    this.pending.sort((a, b) => b.priority - a.priority)  // zyada priority pehle\n    return job.id\n  }\n\n  take() {\n    // worker ko agla job do\n    return this.pending.shift() || null\n  }\n\n  resolve(job, ok) {\n    if (ok) { this.done++; return 'done' }\n    if (job.attempts >= this.maxAttempts) {\n      this.dead.push(job)          // malformed video wali case — error code return\n      return 'dead'\n    }\n    job.attempts++\n    this.pending.push(job)         // recoverable — retry (temp storage se data available hai)\n    this.pending.sort((a, b) => b.priority - a.priority)\n    return 'retry'\n  }\n\n  stats() {\n    return { pending: this.pending.length, done: this.done, dead: this.dead.length }\n  }\n}\n\nconst q = new TranscodeQueue(2)\nq.push('encode-1080p', 2)\nconst j = q.take()\nq.resolve(j, false)  // 'retry' — ek aur mauka"
+    },
+    {
+      "id": "completion-event-bus",
+      "title": "Completion queue → parallel handlers",
+      "note": "Transcoding complete hote hi do parallel kaam: CDN distribute aur metadata+notify — isi ko queue decouple karta hai.",
+      "code": "class CompletionQueue {\n  constructor() {\n    this.handlers = []\n  }\n\n  on(handler) {\n    this.handlers.push(handler)\n  }\n\n  publish(videoId) {\n    // lesson [3a] aur [3b] parallel hain — har handler apna kaam kare\n    const results = this.handlers.map(h => ({\n      handler: h.name,\n      outcome: h(videoId)\n    }))\n    return results\n  }\n}\n\nconst bus = new CompletionQueue()\nbus.on(function pushToCdn(videoId) {\n  return 'distributing ' + videoId + ' to CDN edges'\n})\nbus.on(function updateMetadata(videoId) {\n  return 'metadata status = uploaded, user ko notify kar diya'\n})\n\nbus.publish('vid-42')\n// [ { handler: 'pushToCdn', ... }, { handler: 'updateMetadata', ... } ]"
+    },
+    {
+      "id": "cdn-popularity-router",
+      "title": "CDN vs origin — cost optimization router",
+      "note": "Sirf popular videos CDN par, rare videos on-demand encode karke origin se — $150k/day bill yahin control hota hai.",
+      "code": "const POPULAR_VIEWS = 1000  // per day threshold — business decide karega\n\nfunction routePlayback(video) {\n  if (video.onCdn) {\n    return { source: 'cdn', reason: 'popular video CDN cache mein pada hai' }\n  }\n  if (video.viewsPerDay >= POPULAR_VIEWS) {\n    return { source: 'cdn', reason: 'popular — CDN par push karo (edge se serve)' }\n  }\n  if (!video.lowQualityReady) {\n    // rare video — sab renditions pehle se banao mat, demand par banao\n    return { source: 'origin', reason: 'rare — on-demand encode + origin se stream' }\n  }\n  return { source: 'origin', reason: 'rare — origin/high-capacity server se serve' }\n}\n\nroutePlayback({ viewsPerDay: 8000, onCdn: true, lowQualityReady: true })\n// { source: 'cdn', reason: 'popular video CDN cache mein pada hai' }\n\nroutePlayback({ viewsPerDay: 12, onCdn: false, lowQualityReady: false })\n// { source: 'origin', reason: 'rare — on-demand encode + origin se stream' }"
+    }
+  ]
+}

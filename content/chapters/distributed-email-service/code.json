@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "mail-metadata-split",
+      "title": "Metadata vs blob split",
+      "note": "DB mein chhoti metadata row; body/attachment object store mein. Pointer sirf id.",
+      "code": "class MailStore {\n  constructor() {\n    this.meta = new Map()   // messageId -> metadata\n    this.blobs = new Map()  // blobId -> bytes (object store mock)\n  }\n\n  store({ from, to, subject, body, attachments = [] }) {\n    const id = 'm' + (this.meta.size + 1)\n    const blobId = 'b' + id\n    this.blobs.set(blobId, { body, attachments })\n    this.meta.set(id, { id, from, to, subject, blobId, folder: 'inbox', read: false })\n    return id\n  }\n\n  listFor(userId) {\n    return [...this.meta.values()].filter((m) => m.to.includes(userId))\n  }\n\n  read(id) {\n    const m = this.meta.get(id)\n    if (!m) return null\n    return { ...m, ...this.blobs.get(m.blobId) }\n  }\n}\n\nconst mail = new MailStore()\nconst id = mail.store({ from: 'alice@x.com', to: ['bob@y.com'], subject: 'Hi', body: 'Hello!' })\nmail.read(id).body // 'Hello!'\n"
+    },
+    {
+      "id": "mx-routing",
+      "title": "Recipient-domain routing (MX lookup mock)",
+      "note": "Domain → MX servers. Internal recipient seedha DB; external SMTP delivery.",
+      "code": "const MX_DB = {\n  'gmail.com': ['mx1.gmail.com', 'mx2.gmail.com'],\n  'yahoo.com': ['mx1.yahoo.com'],\n}\n\nfunction deliverTo(recipient, message, localDomains) {\n  const domain = recipient.split('@')[1]\n  if (localDomains.includes(domain)) {\n    return { route: 'internal', user: recipient }\n  }\n  const mx = MX_DB[domain]\n  if (!mx) return { route: 'bounce', reason: 'no MX record' }\n  return { route: 'smtp', host: mx[0], to: recipient }\n}\n\ndeliverTo('bob@gmail.com', {}, ['ourmail.com']) // { route:'smtp', host:'mx1.gmail.com', ... }\ndeliverTo('eve@ourmail.com', {}, ['ourmail.com']) // internal\n"
+    },
+    {
+      "id": "content-address-store",
+      "title": "Object store — content pointer + chunking",
+      "note": "Har object chunks mein, metadata mein node list. Immutable: nayi key = naya object.",
+      "code": "class ObjectStore {\n  constructor(chunkSize = 4) {\n    this.chunkSize = chunkSize\n    this.chunks = new Map() // chunkId -> data (node mock)\n    this.meta = new Map()   // key -> { chunks: [ids], size }\n  }\n\n  put(key, data) {\n    const ids = []\n    for (let i = 0; i < data.length; i += this.chunkSize) {\n      const chunkId = key + '#' + ids.length\n      this.chunks.set(chunkId, data.slice(i, i + this.chunkSize))\n      ids.push(chunkId)\n    }\n    this.meta.set(key, { chunks: ids, size: data.length })\n    return key\n  }\n\n  get(key) {\n    const m = this.meta.get(key)\n    if (!m) return null\n    return m.chunks.map((id) => this.chunks.get(id)).join('')\n  }\n\n  delete(key) { this.meta.delete(key) } // chunks orphan → GC sweep karega\n}\n\nconst store = new ObjectStore(3)\nstore.put('photos/cat.jpg', 'abcdefghij')\nstore.get('photos/cat.jpg') // 'abcdefghij'\n"
+    }
+  ]
+}

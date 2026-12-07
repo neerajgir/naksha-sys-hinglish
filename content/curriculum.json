@@ -1,0 +1,251 @@
+{
+  "source": "https://github.com/liquidslr/system-design-notes",
+  "modules": [
+    {
+      "id": "foundations",
+      "title": "Foundations",
+      "level": "Beginner",
+      "blurb": "Zero se start — scaling, estimation aur interview framework. Yahi base aage sabka kaam aayega.",
+      "chapters": [
+        "scaling",
+        "back-of-the-envelope-estimation",
+        "system-design-framework"
+      ]
+    },
+    {
+      "id": "building-blocks",
+      "title": "Core Building Blocks",
+      "level": "Beginner",
+      "blurb": "Har bade system ka DNA — rate limiter, consistent hashing, KV store, IDs, URL shortener, crawler.",
+      "chapters": [
+        "rate-limiter",
+        "consistent-hashing",
+        "key-value-store",
+        "unique-id-generator",
+        "url-shortener",
+        "web-crawler"
+      ]
+    },
+    {
+      "id": "social-realtime",
+      "title": "Social & Real-time",
+      "level": "Intermediate",
+      "blurb": "Feed, chat, notifications, video — teeno ka common thread: fan-out aur real-time delivery.",
+      "chapters": [
+        "notification-system",
+        "news-feed-system",
+        "chat-system",
+        "search-autocomplete",
+        "youtube",
+        "google-drive"
+      ]
+    },
+    {
+      "id": "location-maps",
+      "title": "Location & Maps",
+      "level": "Intermediate",
+      "blurb": "Geo data ka khel — quadtrees, geo-hashing aur radius queries jab crore users ek saath chalte hain.",
+      "chapters": [
+        "proximity-service",
+        "nearby-friends",
+        "google-maps"
+      ]
+    },
+    {
+      "id": "data-messaging",
+      "title": "Distributed Data & Messaging",
+      "level": "Intermediate",
+      "blurb": "Queues, monitoring aur analytics pipelines — data jab scale par move hota hai to kya tootta hai.",
+      "chapters": [
+        "distributed-message-queue",
+        "metrics-monitoring-and-alerting-system",
+        "ad-click-event-aggregation"
+      ]
+    },
+    {
+      "id": "advanced-systems",
+      "title": "Advanced Systems",
+      "level": "Advanced",
+      "blurb": "Paisa, inventory aur exchange — jahan consistency aur correctness paani nahi, jaan ka sawaal hai.",
+      "chapters": [
+        "hotel-reservation-system",
+        "distributed-email-service",
+        "s3-like-object-storage",
+        "real-time-gaming-leaderboard",
+        "payment-system",
+        "digital-wallet",
+        "stock-exchange"
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "number": 1,
+      "slug": "scaling",
+      "title": "Scale from Zero to Millions of Users",
+      "module": "foundations"
+    },
+    {
+      "number": 2,
+      "slug": "back-of-the-envelope-estimation",
+      "title": "Back-of-the-Envelope Estimation",
+      "module": "foundations"
+    },
+    {
+      "number": 3,
+      "slug": "system-design-framework",
+      "title": "A Framework for System Design Interviews",
+      "module": "foundations"
+    },
+    {
+      "number": 4,
+      "slug": "rate-limiter",
+      "title": "Design a Rate Limiter",
+      "module": "building-blocks"
+    },
+    {
+      "number": 5,
+      "slug": "consistent-hashing",
+      "title": "Design Consistent Hashing",
+      "module": "building-blocks"
+    },
+    {
+      "number": 6,
+      "slug": "key-value-store",
+      "title": "Design a Key-Value Store",
+      "module": "building-blocks"
+    },
+    {
+      "number": 7,
+      "slug": "unique-id-generator",
+      "title": "Design a Unique ID Generator in Distributed Systems",
+      "module": "building-blocks"
+    },
+    {
+      "number": 8,
+      "slug": "url-shortener",
+      "title": "Design a URL Shortener",
+      "module": "building-blocks"
+    },
+    {
+      "number": 9,
+      "slug": "web-crawler",
+      "title": "Design a Web Crawler",
+      "module": "building-blocks"
+    },
+    {
+      "number": 10,
+      "slug": "notification-system",
+      "title": "Design a Notification System",
+      "module": "social-realtime"
+    },
+    {
+      "number": 11,
+      "slug": "news-feed-system",
+      "title": "Design a News Feed System",
+      "module": "social-realtime"
+    },
+    {
+      "number": 12,
+      "slug": "chat-system",
+      "title": "Design a Chat System",
+      "module": "social-realtime"
+    },
+    {
+      "number": 13,
+      "slug": "search-autocomplete",
+      "title": "Design a Search Autocomplete System",
+      "module": "social-realtime"
+    },
+    {
+      "number": 14,
+      "slug": "youtube",
+      "title": "Design YouTube",
+      "module": "social-realtime"
+    },
+    {
+      "number": 15,
+      "slug": "google-drive",
+      "title": "Design Google Drive",
+      "module": "social-realtime"
+    },
+    {
+      "number": 16,
+      "slug": "proximity-service",
+      "title": "Proximity Service",
+      "module": "location-maps"
+    },
+    {
+      "number": 17,
+      "slug": "nearby-friends",
+      "title": "Nearby Friends",
+      "module": "location-maps"
+    },
+    {
+      "number": 18,
+      "slug": "google-maps",
+      "title": "Google Maps",
+      "module": "location-maps"
+    },
+    {
+      "number": 19,
+      "slug": "distributed-message-queue",
+      "title": "Distributed Message Queue",
+      "module": "data-messaging"
+    },
+    {
+      "number": 20,
+      "slug": "metrics-monitoring-and-alerting-system",
+      "title": "Metrics Monitoring and Alerting System",
+      "module": "data-messaging"
+    },
+    {
+      "number": 21,
+      "slug": "ad-click-event-aggregation",
+      "title": "Ad Click Event Aggregation",
+      "module": "data-messaging"
+    },
+    {
+      "number": 22,
+      "slug": "hotel-reservation-system",
+      "title": "Hotel Reservation System",
+      "module": "advanced-systems"
+    },
+    {
+      "number": 23,
+      "slug": "distributed-email-service",
+      "title": "Distributed Email Service",
+      "module": "advanced-systems"
+    },
+    {
+      "number": 24,
+      "slug": "s3-like-object-storage",
+      "title": "S3-like Object Storage",
+      "module": "advanced-systems"
+    },
+    {
+      "number": 25,
+      "slug": "real-time-gaming-leaderboard",
+      "title": "Real-time Gaming Leaderboard",
+      "module": "advanced-systems"
+    },
+    {
+      "number": 26,
+      "slug": "payment-system",
+      "title": "Payment System",
+      "module": "advanced-systems"
+    },
+    {
+      "number": 27,
+      "slug": "digital-wallet",
+      "title": "Digital Wallet",
+      "module": "advanced-systems"
+    },
+    {
+      "number": 28,
+      "slug": "stock-exchange",
+      "title": "Stock Exchange",
+      "module": "advanced-systems"
+    }
+  ]
+}

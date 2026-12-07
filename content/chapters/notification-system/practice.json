@@ -1,0 +1,138 @@
+{
+  "quiz": [
+    {
+      "q": "iOS devices ko push notification kaise bheji jaati hai?",
+      "options": [
+        "FCM (Firebase Cloud Messaging) se",
+        "APNS (Apple Push Notification Service) se",
+        "SendGrid se",
+        "Twilio se"
+      ],
+      "answer": 1,
+      "why": "iOS push ka official route APNS hai; FCM Android ke liye, SendGrid email ke liye aur Twilio SMS ke liye."
+    },
+    {
+      "q": "Flash sale par 1 minute mein 5 lakh notifications trigger hue. Seedha (synchronous) send karne par kya hoga?",
+      "options": [
+        "Third-party services sab 1 minute mein bhej dengi",
+        "Message queue spike buffer legi, workers thodi der mein bhejte jayenge",
+        "Notifications drop kar deni chahiye",
+        "Database slow hokar poora system ruk jayega"
+      ],
+      "answer": 1,
+      "why": "Queue decouple karti hai trigger ko sending se — spike absorb karke workers steady rate par bhejte hain; seedha send par third-party timeout/rate limit."
+    },
+    {
+      "q": "Service ne retry ke chakkar mein ek hi notification 3 baar bhej di. Isse bachne ka tareeka?",
+      "options": [
+        "Rate limiter lagao",
+        "Event ID dedup — pehle dekha hua event discard kar do",
+        "Notification template use karo",
+        "User ko manually inform kar do"
+      ],
+      "answer": 1,
+      "why": "Event aane par pehle event ID check karte hain — seen hai to discard, warna send. Yahi duplicate notification rokta hai."
+    },
+    {
+      "q": "Ek single notification server rakhne ki sabse badi problem kya hai?",
+      "options": [
+        "Usse latency zyada milti hai",
+        "SPOF — wo crash ho to poora system down, aur scale bhi nahi hota",
+        "Wo DB se connect nahi kar sakta",
+        "Uspar rate limit lagani nahi padti"
+      ],
+      "answer": 1,
+      "why": "Single server = single point of failure, saath mein DB/cache/sending ko independently scale karna impossible — isi liye horizontal scaling + queue."
+    },
+    {
+      "q": "User ne SMS notifications band kar rakhi hain — system use kaise rokega?",
+      "options": [
+        "User ka number DB se permanently delete kar do",
+        "Send se pehle notification settings table check karke channel skip kar do",
+        "Har SMS manually approve karwa do",
+        "Rate limiter ko 0 pe set kar do"
+      ],
+      "answer": 1,
+      "why": "Settings table hi opt-in/opt-out ka source of truth hai — baaki tareeke destructive ya impractical hain."
+    },
+    {
+      "q": "Third-party service 500 error de rahi hai — system mein iska kya defence hai?",
+      "options": [
+        "Sab kuch memory mein rakho, restart sab theek kar dega",
+        "Notification log DB mein persist + retry mechanism",
+        "User ko khud dobara bhejne bolo",
+        "Error ko silently ignore kar do"
+      ],
+      "answer": 1,
+      "why": "Persist + retry se data loss nahi hota — event DB mein pada hai, service theek hote hi queue se dobara bhej doge."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a notification system that sends 16M notifications/day across push, SMS and email. Walk me through the architecture.",
+      "answer": "Pehle requirements: 3 channels — push 10M/day, SMS 1M/day, email 5M/day; soft real-time, opt-out support. Flow: trigger services (micro-service/cron) notification server ki API call karti hai → server validation (email/phone/device token) aur metadata fetch (cache/DB) karta hai → event **message queue** mein → workers queue se pull karke third-party ko bhejte hain (APNS, FCM, Twilio, SendGrid). Queue spike buffer hai — 16M/day ≈ 185/s average, peak 10x. Contact info install/signup par collect hoti hai (device tokens table + user table). Reliability: notification log DB + retry, dedup ke liye event ID. Scaling: horizontally scaled notification servers, DB/cache bahar."
+    },
+    {
+      "q": "How would you guarantee no data loss and no duplicate notifications?",
+      "answer": "Data loss ke liye: har event ko **notification log database** mein persist karo bhejne se pehle, aur delivery fail hone par **retry mechanism** (exponential backoff + max attempts) — event DB mein pada hai to wo kabhi gaya nahi. Duplicates ke liye: har event ka unique **event ID** rakho, aur event aane par pehle check karo ki ye seen hai ya nahi — seen hai to discard (dedup), warna send. Retries bhi wahi event ID carry karte hain, isliye service ka at-least-once delivery hamare system ko at-most-once output mein convert kar deta hai. Dead-letter queue for events jo max attempts ke baad bhi fail hue."
+    },
+    {
+      "q": "Why put a message queue between notification servers and third-party providers?",
+      "answer": "Teen reasons: (1) **Buffer** — spike (flash sale, match alert) aaye to queue absorb karti hai, workers steady rate par bhejte hain; seedha send par third-party timeout ya rate limit maar deti. (2) **Decoupling** — notification server sirf validate + enqueue karta hai, sending se unrelated hai; scaling alag-alag hoti hai (queue depth badhi to workers scale kar do). (3) **Reliability** — third-party down ho to events queue mein safe rehte hain, retry aasan hai. Trade-off: delivery thoda delay ho sakta hai, par soft real-time system mein ye acceptable."
+    },
+    {
+      "q": "How do user opt-outs, rate limiting and monitoring fit into this design?",
+      "answer": "Opt-outs: dedicated **notification settings table** — user per channel (push/SMS/email) opt-in/opt-out karta hai, aur send se pehle har notification isi se filter hoti hai. Rate limiting: user ko ek fixed cap se zyada notifications nahi jaani chahiye (jaise 50/ghanta), warna product spam ban jayega — ye limit notification server par lagti hai. Monitoring: **queue depth** track karo taaki workers dynamically scale ho saken, aur **event tracking** (open rate, click rate, engagement) collect karo — ye batata hai ki notifications actually padhi ja rahi hain ya nahi. Saath mein failed-send % aur retry backlog bhi alerting mein."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "daily-volume-math",
+      "text": "16M notifications/day = push 10M + SMS 1M + email 5M. Calculate karo: (a) average notifications per second, (b) agar peak traffic 10x average ho to peak/sec, (c) agar third-party email service 500 emails/sec handle kar sakti hai to email peak ke liye kya chahiye (kitna buffer, kitna rate)?",
+      "hint": "86,400 second = 1 din. Peak rate > service rate ho to bacha hua queue mein jayega."
+    },
+    {
+      "id": "retry-timeline",
+      "text": "RetryPolicy(maxAttempts=3, baseDelay=1s, exponential backoff) ka timeline banao: attempt 1 fail, 2 fail, 3 fail — har retry ke beech ka delay likho aur total worst-case waiting time nikalo (sending time chhod do). Phir batao 4th attempt kyun nahi hona chahiye.",
+      "hint": "Delay = base × 2^(attempt-1) — retry delays hain, attempts nahi."
+    },
+    {
+      "id": "draw-sending-flow",
+      "text": "Text mein 5 component wala sending flow banao: trigger service se lekar user tak. Har arrow par likho kya pass ho raha hai, aur batao kaunsa component validation karta hai aur kaunsa queue ka buffer leta hai.",
+      "hint": "Trigger → notification server → message queue → worker → third-party."
+    },
+    {
+      "id": "dedup-key-design",
+      "text": "Dedup ke liye event ID kaise design karoge? Socho: (a) ID mein kaunse fields honge, (b) dedup memory mein kitni der tak rakhte ho — retry window ke hisaab se, (c) memory bounded kaise rakho jab 16M events/day aa rahe hon.",
+      "hint": "Naam, source aur payload ka hash; retry kabhi 1 ghante se lamba nahi hota."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "sendable-events",
+      "title": "Dedup + Opt-out filter",
+      "brief": "Pure function `sendableEvents(events, userSettings)` likho. `events` = `[{ id, userId, channel }]` ki list, `userSettings` = `{ userId: { push: false, ... } }` (user missing ho to sab channels allowed). Do kaam: (1) `id` se dedupe — pehli occurrence rakho, baaki drop, (2) agar user ne wo channel explicitly `false` kiya hai to drop. Return: bhejne layak events, **input order** mein.",
+      "starterCode": "function sendableEvents(events, userSettings) {\n  // TODO: 1) event ID se dedupe (pehli occurrence rakho)\n  // TODO: 2) user ka channel opt-out hai to drop\n  return []\n}",
+      "tests": [
+        "const evs = [{ id: 1, userId: 'a', channel: 'push' }, { id: 1, userId: 'a', channel: 'push' }]\nassert.equal(sendableEvents(evs, {}).length, 1, 'duplicate event ID — sirf ek jaayega')",
+        "const evs = [{ id: 1, userId: 'a', channel: 'sms' }, { id: 2, userId: 'a', channel: 'push' }]\nconst out = sendableEvents(evs, { a: { sms: false } })\nassert.equal(out.length, 1, 'opt-out channel drop, baaki bacha')\nassert.equal(out[0].id, 2, 'push wala event bacha — sms wala gaya')",
+        "const out = sendableEvents([{ id: 9, userId: 'x', channel: 'email' }], { x: { sms: false } })\nassert.equal(out.length, 1, 'setting na hone par channel allowed hai — default on')",
+        "const evs = [{ id: 3, userId: 'a', channel: 'push' }, { id: 1, userId: 'a', channel: 'push' }, { id: 2, userId: 'a', channel: 'push' }]\nconst out = sendableEvents(evs, {})\nassert.equal(out.map(e => e.id).join(','), '3,1,2', 'input order maintain rehna chahiye')"
+      ],
+      "solution": "function sendableEvents(events, userSettings) {\n  const seen = new Set()\n  const out = []\n  for (const e of events) {\n    if (seen.has(e.id)) continue // duplicate — event ID dedup\n    seen.add(e.id)\n    const prefs = userSettings[e.userId]\n    if (prefs && prefs[e.channel] === false) continue // user ne opt-out kiya\n    out.push(e)\n  }\n  return out // input order mein hi\n}"
+    },
+    {
+      "id": "notification-scheduler",
+      "title": "Priority-queue Notification Scheduler",
+      "brief": "`class NotificationScheduler` banao. `schedule(id, sendAt)` — `sendAt` millisecond timestamp (number) hai. `cancel(id)` — scheduled thi to `true`, warna `false`. `due(now)` — unhi ids return karo jinke `sendAt <= now`, **ascending `sendAt` order** mein (same time par jo pehle schedule hua wo pehle), aur return hote hi wo ids schedule se hat jaati hain (dobara due nahi aayengi).",
+      "starterCode": "class NotificationScheduler {\n  constructor() {\n    this.items = []\n    // TODO: insertion order track karo taaki same sendAt par stable rahe\n  }\n\n  schedule(id, sendAt) {\n    // TODO: { id, sendAt, seq } push karo\n  }\n\n  cancel(id) {\n    // TODO: mil gayi to hatao aur true, warna false\n  }\n\n  due(now) {\n    // TODO: sendAt <= now wali ids, sendAt ascending, aur schedule se hata do\n    return []\n  }\n}",
+      "tests": [
+        "const s = new NotificationScheduler()\ns.schedule('b', 2000)\ns.schedule('a', 1000)\nassert.equal(s.due(1500).join(','), 'a', 'sirf sendAt <= now wali id due hai')",
+        "const s = new NotificationScheduler()\ns.schedule('b', 2000)\ns.schedule('a', 1000)\nassert.equal(s.due(1500).join(','), 'a')\nassert.equal(s.due(1500).length, 0, 'due hone ke baad id schedule se hat jaati hai')",
+        "const s = new NotificationScheduler()\ns.schedule('x', 1000)\ns.schedule('y', 1000)\ns.schedule('z', 500)\nassert.equal(s.due(1000).join(','), 'z,x,y', 'sendAt ascending, same time par insertion order')",
+        "const s = new NotificationScheduler()\ns.schedule('x', 1000)\nassert.equal(s.cancel('x'), true, 'cancel success')\nassert.equal(s.due(9999).length, 0, 'cancelled id kabhi due nahi aayegi')\nassert.equal(s.cancel('nope'), false, 'unknown id cancel = false')"
+      ],
+      "solution": "class NotificationScheduler {\n  constructor() {\n    this.items = []\n    this.seq = 0 // insertion order — tie ke liye\n  }\n\n  schedule(id, sendAt) {\n    this.items.push({ id, sendAt, seq: this.seq++ })\n  }\n\n  cancel(id) {\n    const i = this.items.findIndex((it) => it.id === id)\n    if (i === -1) return false\n    this.items.splice(i, 1)\n    return true\n  }\n\n  due(now) {\n    const ready = this.items.filter((it) => it.sendAt <= now)\n    ready.sort((a, b) => a.sendAt - b.sendAt || a.seq - b.seq)\n    const ids = ready.map((it) => it.id)\n    // due items schedule se hata do — dobara kabhi return nahi honge\n    this.items = this.items.filter((it) => it.sendAt > now)\n    return ids\n  }\n}"
+    }
+  ]
+}

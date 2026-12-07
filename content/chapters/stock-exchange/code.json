@@ -1,0 +1,16 @@
+{
+  "snippets": [
+    {
+      "id": "order-book",
+      "title": "Price-time priority matching",
+      "note": "Per symbol book: price levels sorted, har level FIFO. Trade maker price par.",
+      "code": "function matchBook(book, order) {\n  const trades = []\n  let remaining = order.qty\n  if (order.side === 'buy') {\n    const prices = [...book.asks.keys()].sort((a, b) => a - b)\n    for (const price of prices) {\n      if (remaining <= 0) break\n      if (price > order.price) break\n      const queue = book.asks.get(price)\n      while (queue.length && remaining > 0) {\n        const resting = queue[0]\n        const filled = Math.min(remaining, resting.qty)\n        trades.push({ price, qty: filled, maker: resting.id, taker: order.id })\n        remaining -= filled\n        resting.qty -= filled\n        if (resting.qty === 0) queue.shift()\n      }\n    }\n  }\n  return { trades, remaining }\n}\n\nconst book = { asks: new Map([[100, [{ id: 's1', qty: 10 }]]]) }\nmatchBook(book, { id: 'b1', side: 'buy', price: 100, qty: 4 })\n// [{ price: 100, qty: 4, maker: 's1', taker: 'b1' }], remaining 0\n"
+    },
+    {
+      "id": "event-replay",
+      "title": "Event-sourced book rebuild",
+      "note": "Events fold karke book dobara banao — deterministic recovery yahi hai.",
+      "code": "function applyEvent(book, ev) {\n  if (ev.type === 'order') {\n    const side = ev.side === 'buy' ? 'bids' : 'asks'\n    if (!book[side].has(ev.price)) book[side].set(ev.price, [])\n    book[side].get(ev.price).push({ id: ev.id, qty: ev.qty })\n  }\n  return book\n}\n\nfunction rebuild(events) {\n  return events.reduce(applyEvent, { bids: new Map(), asks: new Map() })\n}\n\nconst book = rebuild([\n  { type: 'order', id: 's1', side: 'sell', price: 100, qty: 10 },\n  { type: 'order', id: 'b1', side: 'buy', price: 99, qty: 5 },\n])\nbook.asks.get(100) // [{ id: 's1', qty: 10 }]\n"
+    }
+  ]
+}

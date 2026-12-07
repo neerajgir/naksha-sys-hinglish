@@ -1,0 +1,87 @@
+{
+  "quiz": [
+    {
+      "q": "Object storage mein objects kyun immutable hain?",
+      "options": ["Hardware limit", "Design choice: update = new version/delete; simplicity aur scale ke liye", "Database nahi hai", "REST API ke liye"],
+      "answer": 1,
+      "why": "Immutable objects append-optimized storage, caching aur replication ko simple banate hain — S3 model."
+    },
+    {
+      "q": "100PB/year, object sizes: small <1MB 20%, mid 1-64MB 60%, large >64MB 20%. Approx objects?",
+      "options": ["68M", "0.68B objects", "6.8B", "68B"],
+      "answer": 1,
+      "why": "Weighted median size se ~150MB/object avg → 100PB/150MB ≈ 0.68B objects. Metadata 0.68TB at 1KB each."
+    },
+    {
+      "q": "6 nines durability (99.9999%) ka matlab?",
+      "options": ["Saal mein 5 min down", "Har saal ~0.0001% objects lost expected — replication/EC se", "99.9999% uptime", "6 replicas"],
+      "answer": 1,
+      "why": "Durability = data loss probability. Erasure coding + multi-AZ replication se achieve hota hai."
+    },
+    {
+      "q": "Erasure coding vs 3x replication tradeoff?",
+      "options": ["EC hamesha slow, costly hai", "EC storage ~1.4x (vs 3x), CPU/repair zyada; cold data ke liye ideal", "Replication durable nahi", "Dono same"],
+      "answer": 1,
+      "why": "Reed-Solomon 10+4 jaise schemes overhead kam karte hain; repair bandwidth/CPU badh jata hai."
+    },
+    {
+      "q": "Multipart upload kyun?",
+      "options": ["Encryption ke liye", "Large files parallel chunks, resumable — ek failure par poora redo nahi", "Metadata kam karne ke liye", "Listing ke liye"],
+      "answer": 1,
+      "why": "Bade objects chunk parallel upload hote hain; fail sirf us chunk ko retry, compose at end."
+    },
+    {
+      "q": "Bucket listing efficiently kaise?",
+      "options": ["Poora scan", "Metadata index (bucket, key) sorted, cursor pagination", "Client-side filter", "Random sample"],
+      "answer": 1,
+      "why": "Sorted index + keyset pagination se prefix listing O(page) hoti hai, poora bucket scan nahi."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design an S3-like object storage for 100PB/year with 99.9999% durability.",
+      "answer": "Scope: buckets, PUT/GET, listing, versioning, multipart. Non-functional: 99.9999% durability, 99.99% availability. Math: 100PB, median objects (0.5MB small 20%, 32MB mid 60%, 200MB large 20%) → 0.68B objects, metadata (~1KB) 680TB. Design: (1) Metadata service strongly consistent (Raft/etcd-class), sharded; object key → size, checksums, version, chunk/node placement. (2) Data nodes: chunks stored erasure-coded (e.g., 10+4) across nodes/AZs. PUT: front-end allocates, writes quorum, writes metadata, ack. Failed chunks orphan → GC reconcile. (3) GET: metadata lookup → nearest replica/EC reconstruct → stream; range read. (4) Multipart: parallel chunk PUT with upload session, compose final. (5) Versioning: delete marker + version ids, lifecycle purge. (6) Listing: (bucket,key) sorted index, cursor pagination. GC sweeper orphan chunks reclaim karta hai."
+    },
+    {
+      "q": "How do you achieve 11-nines durability (S3 Standard claim) in practice?",
+      "answer": "11 nines = 0.00000001% annual loss. Achieve via: data erasure coded across ≥3 AZs (e.g., 10+4, tolerates node/AZ failures), checksums verified on read + background scrubbing (bit rot detect/repair), frequent drive replacement, metadata replicated quorum. Failure math: object lost only if >4 fragments gone simultaneously. Scrub + repair bandwidth is operational cost. AZ destroy survive: fragments spread kam se kam 2... (actually 3) AZs mein."
+    },
+    {
+      "q": "Replication vs erasure coding — when to use which?",
+      "answer": "Replication: low latency, simple repair (copy ek replica), 3x storage. Hot data ke liye okay. EC: 1.4x storage, repair needs k fragments read (CPU/bandwidth), read latency reconstructed. Cold/archive data (S3 use-case: write once read many, 95% reads) EC better — storage cost dominates. Hybrid: recent objects replicated (72h), then EC transition (S3 Standard-IA style lifecycle)."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "object-math",
+      "text": "100PB me objects: 20% × 0.5MB, 60% × 32MB, 20% × 200MB (storage share). Total objects approx? Metadata 1KB par total TB?",
+      "hint": "Storage-weighted: chhote objects bahut zyada count mein honge. 0.68B×1KB ≈ 680TB."
+    },
+    {
+      "id": "ec-math",
+      "text": "RS 10+4: overhead %? 3x replication se kitna storage bacha per PB? Fragments lost tolerate kitne?",
+      "hint": "14/10 = 1.4x overhead. 4 fragments tak tolerate."
+    },
+    {
+      "id": "gc-design",
+      "text": "Failed PUT ne 5 chunks likhe, metadata commit nahi hua. Orphan reclaim design likho (sweep algorithm).",
+      "hint": "Periodic scan node chunks vs metadata registry referenced ids — unreferenced delete with grace period."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "chunk-store",
+      "title": "Chunked object store",
+      "brief": "`ObjectStore(chunkSize)`: `put(key, data)` string ko chunks mein todo, storage mein rakho, metadata mein chunk ids list. `get(key)` join karke pura data. `delete(key)` metadata hatao (chunks orphan रहेंगे — GC alag se). `listPrefix(prefix)` keys sorted return.",
+      "starterCode": "class ObjectStore {\n  constructor(chunkSize = 4) { this.chunkSize = chunkSize; this.chunks = new Map(); this.meta = new Map() }\n  put(key, data) { /* TODO */ }\n  get(key) { /* TODO */ return null }\n  delete(key) { this.meta.delete(key) }\n  listPrefix(prefix) { /* TODO */ return [] }\n}",
+      "tests": [
+        "const s = new ObjectStore(3)\ns.put('a/b.txt', 'abcdefghij')\nassert.equal(s.get('a/b.txt'), 'abcdefghij', 'roundtrip banta hai')",
+        "const s = new ObjectStore(3)\ns.put('x', 'abc')\nassert.equal(s.get('x'), 'abc', 'ek chunk exact size')",
+        "const s = new ObjectStore(3)\ns.put('photos/1.jpg', 'xx'); s.put('photos/2.jpg', 'yy'); s.put('docs/1.txt', 'zz')\nassert.equal(s.listPrefix('photos/').join(','), 'photos/1.jpg,photos/2.jpg', 'prefix filter sorted')",
+        "const s = new ObjectStore(3)\ns.put('k', 'data'); s.delete('k')\nassert.equal(s.get('k'), null, 'delete ke baad null')",
+        "const s = new ObjectStore(1)\ns.put('k', 'hello')\nassert.equal(s.get('k'), 'hello', '1-byte chunks bhi')"
+      ],
+      "solution": "class ObjectStore {\n  constructor(chunkSize = 4) { this.chunkSize = chunkSize; this.chunks = new Map(); this.meta = new Map() }\n  put(key, data) {\n    const ids = []\n    for (let i = 0; i < data.length; i += this.chunkSize) {\n      const chunkId = key + '#' + ids.length\n      this.chunks.set(chunkId, data.slice(i, i + this.chunkSize))\n      ids.push(chunkId)\n    }\n    this.meta.set(key, { chunks: ids, size: data.length })\n    return key\n  }\n  get(key) {\n    const m = this.meta.get(key)\n    if (!m) return null\n    return m.chunks.map((id) => this.chunks.get(id)).join('')\n  }\n  delete(key) { this.meta.delete(key) }\n  listPrefix(prefix) {\n    return [...this.meta.keys()].filter((k) => k.startsWith(prefix)).sort()\n  }\n}"
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "quiz": [
+    {
+      "q": "N = 3, W = 2, R = 1 config mein kya strong consistency guarantee hogi?",
+      "options": [
+        "Haan, kyunki W = 2 majority hai",
+        "Nahi — rule hai W + R > N, aur yahan 2 + 1 = 3 sirf barabar hai",
+        "Haan, kyunki read quorum hamesha N se kam rakhte hain",
+        "Sirf tab jab write quorum W = 1 ho"
+      ],
+      "answer": 1,
+      "why": "W + R > N strict chahiye; 3 = 3 hone par overlap guaranteed nahi, to stale read nikal sakta hai."
+    },
+    {
+      "q": "Real-world distributed system mein CA configuration kyunki exist nahi karti?",
+      "options": [
+        "Consistency lene mein hardware zyada lagta hai",
+        "Availability cheap hai, consistency mehngi hai",
+        "Network partition unavoidable hai — jab partition aaye tab consistency vs availability choose karna hi padta hai",
+        "CA sirf relational databases ke liye reserved hai"
+      ],
+      "answer": 2,
+      "why": "Partition tolerance optional nahi hai (network fail hota hi hai), isliye partition ke waqt ya CP ya AP — teeno ek saath impossible."
+    },
+    {
+      "q": "Consistent hashing mein virtual nodes ka main fayda kya hai?",
+      "options": [
+        "Hash function fast ho jata hai",
+        "Har server capacity ke proportional data le sake — badi machine zyada virtual nodes",
+        "Replication automatically start ho jati hai",
+        "Keys ka distribution sorted ho jata hai"
+      ],
+      "answer": 1,
+      "why": "Physical nodes rehte to 4x badi machine sirf same data leti; virtual nodes se heterogeneity aati hai — jaise 200 vnodes vs 50 vnodes."
+    },
+    {
+      "q": "Cassandra-style write path ka sahi order kya hai?",
+      "options": [
+        "Memory cache → commit log → SSTable",
+        "Commit log → SSTable → memory cache",
+        "Commit log → memory cache → cache full ho to SSTable flush",
+        "SSTable → memory cache → commit log"
+      ],
+      "answer": 2,
+      "why": "Pehle crash-recovery ke liye commit log, phir fast reads ke liye memory, aur cache full hone par disk par SSTable — random disk write nahi hoti."
+    },
+    {
+      "q": "Read path mein Bloom Filter ka role kya hai?",
+      "options": [
+        "Data ko compress karke store karta hai",
+        "Bata deta hai key SSTables mein hai ya nahi — false positive possible, false negative nahi",
+        "Latest replica ka value pick karta hai",
+        "Cache ka eviction decide karta hai"
+      ],
+      "answer": 1,
+      "why": "Cache miss par Bloom Filter blind disk scan rok deta hai; 'nahi' pakka hai, 'shayad' par hi disk read karni padti hai."
+    },
+    {
+      "q": "Node thodi der ke liye down tha aur wapas aa gaya — consistency kaise wapas aayegi?",
+      "options": [
+        "Hinted handoff — down time ke dauran doosre nodes ne uske liye changes rakhe the, ab push kar do",
+        "Poora database fresh seed kar do",
+        "Sirf Merkle tree root swap karke",
+        "Read quorum ko N = 3 kar do"
+      ],
+      "answer": 0,
+      "why": "Temporary failure ka scene hai: sloppy quorum ne healthy nodes par likha tha, aur hinted handoff recovery par changes wapas bhejta hai; Merkle tree permanent sync ke liye hai."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Walk me through how you would design a distributed key-value store supporting get and put with low latency.",
+      "answer": "Pehle requirements: values < 10 KB, low latency, high availability. CAP decide karo — read-heavy product wahan AP, banking jaisa CP. Data ko consistent hashing se ring par baato, virtual nodes ke saath taaki badi machines zyada load lein. Har data ki N = 3 replicas — ring par key ki position se clockwise pehli 3 nodes, aur replicas alag datacenters mein. Quorum se consistency: W = R = 2 (W + R > N), read-heavy ho to R = 1, W = 3. Write path Cassandra style: commit log → memory cache → SSTable flush; read path: cache → Bloom Filter → SSTable. Failures ke liye gossip-based detection, sloppy quorum + hinted handoff (temporary), Merkle tree (permanent). Coordinator node client ka proxy hai, system decentralized — koi single point of failure nahi."
+    },
+    {
+      "q": "Explain the CAP trade-off with a concrete example — when would you pick CP and when AP?",
+      "answer": "Partition tolerance optional nahi hai, kyunki network partition kabhi bhi ho sakta hai — isliye choice sirf consistency vs availability hai. CP: partition ke time writes block kar do taaki stale data na likha jaye — banking/balance update mein sahi hai, thodi der unavailable hona better hai galat balance dikhane se. AP: reads aur writes chalte rahein, replicas thodi stale ho sakti hain, partition khatam hote hi eventual consistency se sync — social feed, cart, analytics mein ye chalta hai. Concrete: 3 nodes mein ek down, n1/n2 par naya write hua par n3 tak nahi pahuncha. CP = n1/n2 ke writes rok do; AP = padhne dete hain aur heal hone par sync. Interview mein yahi 2-line example do."
+    },
+    {
+      "q": "Replicas conflict mein aa gayi hain — vector clocks se kaise handle karoge?",
+      "answer": "Har modification ko ek naya immutable version maano, aur data ke saath vector clock rakho — [server, version] pairs. Jab bhi koi server data update kare, apna counter increment (ya nayi entry add). Do versions compare karo: agar sab counters ≤ doosre ke, to wo ancestor (purana) hai; agar ek counter aage aur doosra peeche, to dono siblings yaani conflict. Conflict detect hone par vector clock khud resolve nahi karti — application ya client decide karta hai (jaise last-writer-wins ya domain rule). Drawbacks bolo: client ka logic complex, aur updates zyada hone par clock ki size badhti hai — trimming chahiye. Ye structure interviewer ko dikhata hai ki tum samajhte ho ki conflict detection aur resolution alag cheezein hain."
+    },
+    {
+      "q": "What kicks in when a node fails temporarily vs permanently?",
+      "answer": "Pehle detection: ek node ke bolne par maano mat, kam se kam 2 independent sources chahiye — gossip protocol mein har node heartbeat badhata hai aur random nodes ko bhejta hai, heartbeat der ruka to member offline. Temporary failure (minutes): sloppy quorum — ring par pehli W healthy nodes chuno, offline ko ignore karke wahan likho/pado; jab node wapas aaye to hinted handoff se uske pending changes usse push karo. Permanent failure (disk corruption, naya node): replicas ko Merkle tree se sync karo — root hash compare, mismatch par child hashes recursively, aur sirf inconsistent bucket ka data transfer. DC outage ke liye replicas hi alag datacenters mein rakhi hui hoti hain."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "quorum-math",
+      "text": "N = 3 ke liye saare (W, R) combos nikalo jo strong consistency dete hain (W + R > N). Ab decide karo: (a) read-heavy service ke liye best config kaunsi aur kyun, (b) write-heavy ke liye kaunsi, (c) aisi kaunsi config jo fast dikhti hai lekin consistency tod deti hai.",
+      "hint": "N = 3 par W + R ≥ 4 chahiye — ab W aur R ke values 1 se 3 tak gina-shuru karo."
+    },
+    {
+      "id": "write-read-journey",
+      "text": "Ek `put('user:42', data)` aur ek `get('user:42')` (cache miss) ka step-by-step path likho — commit log, memory cache, SSTable, Bloom Filter sab ka order. Batao: (a) write mein kitni disk writes hoti hain, (b) read mein kam se kam kitne disk touches (Bloom Filter ne 'nahi' bola vs 'shayad' bola).",
+      "hint": "Write: pehle recovery, phir speed; read mein 'shayad' ka matlab hai ek aur disk read."
+    },
+    {
+      "id": "key-movement-math",
+      "text": "Consistent hashing ideal case mein kitne % keys move hoti hain jab: (a) 6 nodes se ring par 7th node add ho, (b) 100 nodes se 101st add ho, (c) 4 nodes se ek node remove ho. General formula likho, phir batao virtual nodes hone par percentage better hota hai ya worse aur kyun.",
+      "hint": "N se N+1 nodes — nayi node ki share = 1/(N+1); remove par 1/N move."
+    },
+    {
+      "id": "failure-mapping",
+      "text": "Char scenarios ke liye sahi mechanism + 1 line reason: (a) pata lagana ki kaunsa node down hai, (b) node 5 min down tha aur wapas aaya, (c) do replicas mahine bhar alag-alag data likh kar baithe the, (d) poora datacenter offline ho gaya.",
+      "hint": "Detection, temporary, permanent, aur infra — char alag layers hain."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "consistent-hash-ring",
+      "title": "Consistent Hash Ring — key placement",
+      "brief": "`class ConsistentHashRing` implement karo: `constructor(nodes = [], virtualNodes = 3)`, `add(node)`, `remove(node)`, `getNode(key)`. Har node ke `virtualNodes` entries ring par hoti hain (node ke naam se hash). `getNode(key)` clockwise pehla virtual node return kare jiska hash ≥ key ka hash; end par pahunche to wrap-around start par. Khali ring par `null`. Hash function tum pure JS mein likho (djb2 ya koi bhi) — koi import nahi. Property: `remove('b')` karne par sirf b ki keys move honi chahiye, baaki keys ki jagah same rahe.",
+      "starterCode": "function hash32(str) {\n  // TODO: deterministic 32-bit hash likho (djb2: h = 5381, h = h*33 + char)\n}\n\nclass ConsistentHashRing {\n  constructor(nodes = [], virtualNodes = 3) {\n    this.virtualNodes = virtualNodes\n    // TODO: ring init karo aur nodes add karo\n  }\n\n  add(node) {\n    // TODO: node ki virtualNodes entries hash ke saath daalo, hash sorted order mein rakho\n  }\n\n  remove(node) {\n    // TODO: sirf us node ki entries hata do\n  }\n\n  getNode(key) {\n    // TODO: clockwise pehla vnode return karo; khali ring par null\n  }\n}",
+      "tests": [
+        "const r = new ConsistentHashRing(['a', 'b', 'c'], 3)\nconst n = r.getNode('user:1')\nassert(['a', 'b', 'c'].includes(n), 'key hamesha ring ke kisi node par hi jayegi')",
+        "const r1 = new ConsistentHashRing(['a', 'b', 'c'], 3)\nconst r2 = new ConsistentHashRing(['a', 'b', 'c'], 3)\nassert.equal(r1.getNode('k'), r2.getNode('k'), 'same config = same placement hona chahiye')\nassert.equal(r1.getNode('k'), r1.getNode('k'), 'same key dobara same node — stable hashing')",
+        "const r = new ConsistentHashRing(['a', 'b', 'c'], 3)\nconst before = {}\nfor (const k of ['k1', 'k2', 'k3', 'k4', 'k5', 'k6']) before[k] = r.getNode(k)\nr.remove('b')\nfor (const k of Object.keys(before)) {\n  if (before[k] !== 'b') assert.equal(r.getNode(k), before[k], 'b hatane se sirf b ki keys move honi chahiye thi — ' + k)\n}",
+        "const r = new ConsistentHashRing(['only'], 4)\nassert.equal(r.getNode('anything'), 'only', 'ek hi node ho to sab kuch usi par')",
+        "const r = new ConsistentHashRing()\nassert(r.getNode('k') == null, 'khali ring par null/undefined aana chahiye')"
+      ],
+      "solution": "function hash32(str) {\n  let h = 5381\n  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0\n  return h\n}\n\nclass ConsistentHashRing {\n  constructor(nodes = [], virtualNodes = 3) {\n    this.virtualNodes = virtualNodes\n    this.ring = []   // { hash, node } — hash ke hisaab se sorted\n    this.members = new Set()\n    nodes.forEach(n => this.add(n))\n  }\n\n  add(node) {\n    if (this.members.has(node)) return\n    this.members.add(node)\n    for (let i = 0; i < this.virtualNodes; i++) {\n      this.ring.push({ hash: hash32(node + '#' + i), node })\n    }\n    this.ring.sort((a, b) => a.hash - b.hash)\n  }\n\n  remove(node) {\n    this.members.delete(node)\n    // sirf us node ki entries gayi — baaki entries ki position same, isliye stability\n    this.ring = this.ring.filter(e => e.node !== node)\n  }\n\n  getNode(key) {\n    if (this.ring.length === 0) return null\n    const h = hash32(key)\n    const idx = this.ring.findIndex(e => e.hash >= h)\n    // -1 = key ring ke end ke paar gayi → wrap-around\n    return this.ring[idx === -1 ? 0 : idx].node\n  }\n}"
+    },
+    {
+      "id": "vector-clock",
+      "title": "Vector Clock — conflict detect karo",
+      "brief": "`class VectorClock` implement karo: `constructor(clock = {})` jahan clock = `{ serverId: counter }`, `increment(server)` (server pehle se hai to ++, naya hai to 1) jo `this` return kare, `get(server)` (missing server par 0), aur `compare(other)` jo return kare — `'equal'` (sab counters barabar), `'ancestor'` (iske sab counters other ke ≤ hain aur kam se kam ek strict <, matlab ye purana version hai), `'descendant'` (reverse), ya `'conflict'` (kuch counters aage, kuch peeche — siblings).",
+      "starterCode": "class VectorClock {\n  constructor(clock = {}) {\n    this.clock = { ...clock }\n  }\n\n  increment(server) {\n    // TODO: counter badhao (naya server = 1 se shuru), this return karo\n    return this\n  }\n\n  get(server) {\n    // TODO: missing server ke liye 0\n  }\n\n  compare(other) {\n    // TODO: 'equal' | 'ancestor' | 'descendant' | 'conflict'\n  }\n}",
+      "tests": [
+        "const c = new VectorClock({ s1: 1 }).increment('s1')\nassert.equal(c.get('s1'), 2, 'increment se counter +1 hona chahiye')",
+        "const c = new VectorClock({ s1: 1 }).increment('s2')\nassert.equal(c.get('s2'), 1, 'naya server 1 se shuru hota hai')\nassert.equal(c.get('s1'), 1, 'purana counter chhootna nahi chahiye')",
+        "const a = new VectorClock({ s1: 1, s2: 2 })\nconst b = new VectorClock({ s1: 2, s2: 3 })\nassert.equal(a.compare(b), 'ancestor', 'a ke sab counters b se chhote = a purana version')\nassert.equal(b.compare(a), 'descendant', 'b naya version hai')",
+        "const a = new VectorClock({ s1: 2, s2: 1 })\nconst b = new VectorClock({ s1: 2, s2: 1 })\nassert.equal(a.compare(b), 'equal', 'sab counters barabar = koi conflict nahi')",
+        "const a = new VectorClock({ s1: 5 })\nconst b = new VectorClock({ s2: 3 })\nassert.equal(a.compare(b), 'conflict', 's1 mein a aage, s2 mein peeche — siblings')"
+      ],
+      "solution": "class VectorClock {\n  constructor(clock = {}) {\n    this.clock = { ...clock }\n  }\n\n  increment(server) {\n    this.clock[server] = (this.clock[server] || 0) + 1\n    return this\n  }\n\n  get(server) {\n    return this.clock[server] || 0\n  }\n\n  compare(other) {\n    const theirs = other instanceof VectorClock ? other.clock : other\n    const servers = new Set([...Object.keys(this.clock), ...Object.keys(theirs)])\n    let ahead = false   // kabhi na kabhi main aage hoon\n    let behind = false  // kabhi na kabhi main peeche hoon\n\n    for (const s of servers) {\n      const mine = this.clock[s] || 0\n      const theirsCount = theirs[s] || 0\n      if (mine > theirsCount) ahead = true\n      if (mine < theirsCount) behind = true\n    }\n\n    if (!ahead && !behind) return 'equal'\n    if (behind && !ahead) return 'ancestor'    // sab counters ≤ = purana version\n    if (ahead && !behind) return 'descendant'\n    return 'conflict'  // siblings — ab application resolve karegi\n  }\n}"
+    }
+  ]
+}

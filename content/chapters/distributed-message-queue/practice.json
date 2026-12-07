@@ -1,0 +1,135 @@
+{
+  "quiz": [
+    {
+      "q": "Message queue ka sabse bada structural fayda kya hai?",
+      "options": [
+        "Producer aur consumer ko decouple karta hai, dono independently scale karte hain",
+        "Database ki zaroorat khatam kar deta hai",
+        "Network latency zero kar deta hai",
+        "Messages ko automatically compress karta hai"
+      ],
+      "answer": 0,
+      "why": "Queue beech mein baith ke dono ko alag rakhti hai — producer ka interface badle to consumer nahi tootega, aur dono apni speed se scale kar sakte hain."
+    },
+    {
+      "q": "Ek topic ke andar ordering kis level par guarantee hoti hai?",
+      "options": [
+        "Poore topic mein",
+        "Partition ke andar",
+        "Broker ke andar",
+        "Consumer group ke andar"
+      ],
+      "answer": 1,
+      "why": "Har partition apni FIFO queue hai. Do alag partitions ke messages ke beech koi order guarantee nahi — isliye same entity ke messages ek hi partition mein daalo."
+    },
+    {
+      "q": "Consumer group mein consumers ki sankhya partitions se zyada ho jaye to kya hota hai?",
+      "options": [
+        "Kuch consumers idle baithte hain",
+        "Queue crash kar jaati hai",
+        "Ordering guarantee khatam ho jaati hai",
+        "Messages duplicate hote hain"
+      ],
+      "answer": 0,
+      "why": "Ek partition ekigroup mein sirf ek consumer ko assign hota hai — extra consumers ko koi kaam nahi milta."
+    },
+    {
+      "q": "Message storage ke liye WAL (write-ahead log) kyun choose karte hain?",
+      "options": [
+        "Kyunki WAL random access pattern support karta hai",
+        "Kyunki access pattern sequential hai aur WAL append-only hai",
+        "Kyunki WAL relational queries support karta hai",
+        "Kyunki WAL data ko compress karta hai"
+      ],
+      "answer": 1,
+      "why": "Messages write-heavy hain, update/delete nahi hote, aur sequential padhe jaate hain. Append-only file is pattern ke liye best hai — HDD par bhi tez."
+    },
+    {
+      "q": "At-least-once delivery mein consumer ko kya design karna zaroori hai?",
+      "options": [
+        "Idempotent processing — duplicate message aaye to same result ho",
+        "Message ko turant delete karna",
+        "Retries band karna",
+        "Sirf ek consumer chalana"
+      ],
+      "answer": 0,
+      "why": "Retry ke wajah se message du-baar aa sakta hai. Consumer idempotent ho (jaise unique id check karke skip) to duplicates ka asar nahi padta."
+    },
+    {
+      "q": "Hot partition problem ka sahi solution kya hai?",
+      "options": [
+        "Partition count ek kar do",
+        "Partition key ko fine-grained banao ya hot key ko alag partition par bhejo",
+        "Replication factor badha do",
+        "Retention khatam kar do"
+      ],
+      "answer": 1,
+      "why": "Agar ek key bahut popular hai to uska saara load ek hi partition par jata hai. Key mein random suffix add karke (ya dedicated partition) load baant do — ordering ka trade-off samajh lo."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design a distributed message queue supporting 2-week retention, replay and ordering. Walk through the architecture.",
+      "answer": "Requirements: KB messages, 2-week retention, repeat consumption, ordering per key, configurable delivery semantics, high throughput. Components: producer → topic → partitions (brokers) → consumer groups. Metadata + offsets coordination service (ZooKeeper style) mein. Storage: per-partition WAL with segments, append-only, active segment par writes, purane segments read-only. Replication: partition leader + followers (factor 3), acks=all configurable. Ordering: partition key = user_id so same user same partition. Consumer groups: ek partition ek consumer, group ka apna offset. Delivery: at-least-once default + idempotent consumer with message id. Scale: producer metadata se leader jaane, consumer group rebalance, hot partition ko key splitting se handle karo."
+    },
+    {
+      "q": "How do you achieve exactly-once semantics if the network can always fail after a message is processed but before the ack?",
+      "answer": "Network par exactly-once impossible hai kyunki ack ke baad crash hua to consumer ko pata nahi ki kaam hua ya nahi. Isliye application-level approach: har message ke saath ek unique id, consumer processing aur 'mark as processed' ko ek atomic transaction mein karo (ya processed-id store dedupe ke saath) — dusri baar same id aaye to skip. Producer side par idempotent producer (sequence number per partition) se duplicate produce bhi rok sakte hain. Practically: at-least-once + idempotent consumer + dedupe store sabse simple aur reliable hai."
+    },
+    {
+      "q": "Your topic has 10 partitions but one user generates 40% of all traffic. How do you fix it without breaking ordering for that user?",
+      "answer": "Partition key = user_id hota to 40% traffic ek hi partition par aayega. Fix: hot user ke messages ko ek alag dedicated topic/partition de do (us user ka order bacha). Ya us user ke messages ko sub-keying se baanto, par phir order break hoga — so sirf un messages par apply karo jahan order zaroori nahi. Monitor partition lag size and consumer lag per partition; alert lagging partition dekhke. Long term: producer-side key salting, plus auto-scaling partition assignment."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "offset-math",
+      "text": "Ek topic ke 4 partitions hain aur producer ko 1M messages/sec bhejne hain. Agar retention 2 hafte aur average message 2KB hai, to total storage estimate karo (TB). Agar replication factor 3 hai to?",
+      "hint": "1M × 2KB = 2 GB/s. 14 din = 1,209,600 seconds."
+    },
+    {
+      "id": "delivery-choice",
+      "text": "Teen use cases ke liye delivery semantic choose karo + 1 line reason: (a) payment webhook, (b) live telemetry metrics, (c) email newsletter send.",
+      "hint": "Payment: duplicate ka asar; telemetry: loss acceptable?; email: duplication spam hai."
+    },
+    {
+      "id": "wal-vs-db",
+      "text": "Ek table banao: database vs WAL vs in-memory queue — kolum: write throughput, retention, retrieval (offset access), aur failure recovery. Har cell mein 2-3 shabd.",
+      "hint": "In-memory ki limit RAM hai; WAL append-only hai; DB indexes maintain karta hai."
+    },
+    {
+      "id": "rebalance-trace",
+      "text": "Partitions: p0..p3. Consumers: c1, c2. Ab c3 join hota hai. Rebalance ke baad assignment likho (round-robin) aur batao konsa partition kaunse consumer se shift hua.",
+      "hint": "4 partitions / 3 consumers → ek consumer ko 2 partitions, baaki ko 1."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "partition-log",
+      "title": "Append-only partition log with segments",
+      "brief": "`PartitionLog(segmentSize)` banao. `append(message)` ko ek naya offset assign kare (0 se shuru, ek-ek badhta hua) aur `{offset}` return kare. Segments of `segmentSize` messages. `read(offset)` us offset ka message ya `null`. `segmentCount()` total segments batao.",
+      "starterCode": "class PartitionLog {\n  constructor(segmentSize) {\n    this.segmentSize = segmentSize\n    this.segments = [[]]\n    this.totalOffset = 0\n  }\n\n  append(message) {\n    // TODO: active segment full? naya kholo. offset assign aur return karo\n  }\n\n  read(offset) {\n    // TODO: segment index nikaal (offset / segmentSize), phir find\n    return null\n  }\n\n  segmentCount() {\n    return this.segments.length\n  }\n}",
+      "tests": [
+        "const l = new PartitionLog(10)\nassert.equal(l.append({ v: 'a' }), 0, 'pehla offset 0')",
+        "const l = new PartitionLog(10)\nl.append({ v: 'a' })\nl.append({ v: 'b' })\nassert.equal(l.append({ v: 'c' }), 2, 'offset badhta hai')",
+        "const l = new PartitionLog(2)\nl.append({ v: 'a' }); l.append({ v: 'b' }); l.append({ v: 'c' })\nassert.equal(l.segmentCount(), 2, '2 message ke baad naya segment')",
+        "const l = new PartitionLog(2)\nl.append({ v: 'a' }); l.append({ v: 'b' }); l.append({ v: 'c' })\nassert.equal(l.read(2).v, 'c', 'segment cross karke read ho')",
+        "const l = new PartitionLog(4)\nassert.equal(l.read(9), null, 'unknown offset par null')"
+      ],
+      "solution": "class PartitionLog {\n  constructor(segmentSize) {\n    this.segmentSize = segmentSize\n    this.segments = [[]]\n    this.totalOffset = 0\n  }\n\n  append(message) {\n    let seg = this.segments[this.segments.length - 1]\n    if (seg.length >= this.segmentSize) {\n      seg = []\n      this.segments.push(seg)\n    }\n    const offset = this.totalOffset++\n    seg.push({ ...message, offset })\n    return offset\n  }\n\n  read(offset) {\n    const seg = this.segments[Math.floor(offset / this.segmentSize)]\n    if (!seg) return null\n    return seg.find((m) => m.offset === offset) ?? null\n  }\n\n  segmentCount() {\n    return this.segments.length\n  }\n}"
+    },
+    {
+      "id": "partition-router",
+      "title": "Consistent partition routing by key",
+      "brief": "`partitionFor(key, numPartitions)` banao jo key ko hamesha same partition (0 se numPartitions-1) par bheje. Same key → same partition; different keys → reasonably spread. `hashStr` FNV-1a diya hua hai.",
+      "starterCode": "function hashStr(str) {\n  let h = 0x811c9dc5\n  for (let i = 0; i < str.length; i++) {\n    h ^= str.charCodeAt(i)\n    h = Math.imul(h, 0x01000193) >>> 0\n  }\n  return h >>> 0\n}\n\nfunction partitionFor(key, numPartitions) {\n  // TODO: hash % numPartitions\n  return 0\n}",
+      "tests": [
+        "assert.equal(partitionFor('user:1', 4), partitionFor('user:1', 4), 'same key → same partition')",
+        "const p = partitionFor('anything', 5)\nassert(p >= 0 && p < 5, 'partition bounds ke andar ho')",
+        "const set = new Set([...Array(50).keys()].map((i) => partitionFor('u' + i, 8)))\nassert(set.size >= 6, 'alag keys alag partitions par spread hon')",
+        "assert.equal(partitionFor('a', 1), 0, 'numPartitions 1 par hamesha 0')"
+      ],
+      "solution": "function hashStr(str) {\n  let h = 0x811c9dc5\n  for (let i = 0; i < str.length; i++) {\n    h ^= str.charCodeAt(i)\n    h = Math.imul(h, 0x01000193) >>> 0\n  }\n  return h >>> 0\n}\n\nfunction partitionFor(key, numPartitions) {\n  return hashStr(String(key)) % numPartitions\n}"
+    }
+  ]
+}

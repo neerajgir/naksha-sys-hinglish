@@ -1,0 +1,130 @@
+{
+  "quiz": [
+    {
+      "q": "Map tiles (256×256) kyun use hote hain, ek badi image kyun nahi?",
+      "options": [
+        "Purana tareeka hai",
+        "Viewport ke hisaab se sirf kuch tiles download hote hain — bandwidth bachta hai",
+        "Tiles compress nahi hote",
+        "Server heavy hota hai"
+      ],
+      "answer": 1,
+      "why": "256×256 tiles 70PB total. Client sirf visible tiles CDN se fetch karta hai, mosaic jodta hai."
+    },
+    {
+      "q": "Geohash ka prefix matching kyun useful hai?",
+      "options": [
+        "Encryption ke liye",
+        "Same prefix = same bada area — proximity queries sasti",
+        "Compression",
+        "Sorting"
+      ],
+      "answer": 1,
+      "why": "Geohash recursively quadrants encode karta hai. Prefix match se nearby area ke points ek hi bucket mein mil jaate hain."
+    },
+    {
+      "q": "Routing mein poori graph memory mein kyun nahi load hoti?",
+      "options": [
+        "Graph chhota hai",
+        "Routing tiles — sirf source/destination ke tiles load hote hain; hierarchical tiles highways detail se alag",
+        "Dijkstra slow hai",
+        "Tiles static hote hain"
+      ],
+      "answer": 1,
+      "why": "Duniya ka graph TBs mein hai. Chhote routing tiles jo reference karte hain; hierarchical: coarse tiles (highways) upar, detail neeche."
+    },
+    {
+      "q": "A* Dijkstra se kyun better hai routing mein?",
+      "options": [
+        "A* mehnga hai",
+        "Heuristic destination ki taraf guide karti hai — search space kam",
+        "Dijkstra graph nahi",
+        "A* sirf grids par"
+      ],
+      "answer": 1,
+      "why": "Destination-ward heuristic se explore kam nodes karne padte hain, ETA query fast milti hai."
+    },
+    {
+      "q": "Location updates DB mein Cassandra kyun?",
+      "options": [
+        "Strong consistency",
+        "Write-heavy (peak 1M QPS), availability > consistency, partition by user timestamp",
+        "Redis se slow",
+        "SQL ke liye"
+      ],
+      "answer": 1,
+      "why": "Location jaldi stale hota hai. Cassandra write-optimized hai; Kafka se stream par analytics/ETA improvement bhi hota hai."
+    },
+    {
+      "q": "Rerouting instantly kaunsi delivery best hai?",
+      "options": [
+        "Mobile push",
+        "WebSocket (bidirectional, low overhead)",
+        "Long polling",
+        "SSE"
+      ],
+      "answer": 1,
+      "why": "Push payload limits hain; long-poll expensive; SSE one-way. WebSocket persistent bidirectional best."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Design Google Maps for 1B DAU. Cover rendering, routing, and location service.",
+      "answer": "Scope: location update, navigation+ETA, map rendering. Non-functional: accuracy, smooth rendering, low data/battery. Facts: 1B DAU, 99% coverage, 25M real-time updates/day, road data TBs. Rendering: world split 256×256 tiles across zoom levels (~70PB); client downloads viewport tiles on demand from CDN PoP; tiles static, geohash URL client computes (trade-off: version lock-in) or small API. Routing: road graph nodes=intersections edges=roads weight=time; routing tiles loaded only for relevant region; hierarchical tiles (detail local roads + coarse highways); modified A* with destination heuristic; ETA ML traffic model. Location: client batching multiple GPS tuples per request; Cassandra (partition user_id, clustering timestamp) ~200K QPS peak 1M; Kafka stream → traffic analysis, ETA, closures. Geocoding lat/lng↔place Redis. Rerouting: store user's route tiles; accident on tile X → impact only users whose path includes X (multi-resolution super-tiles storage optimization); push via WebSocket."
+    },
+    {
+      "q": "How do you estimate ETA with live traffic, and reroute affected drivers?",
+      "answer": "Baseline route time from historical speeds per segment + live speed from location stream aggregated per tile/road segment. ETA model blends both. Rerouting: navigation session stores ordered tile list per user. Incident detected on tile (speed drop/crash report): reverse index tile→active users; only impacted users recompute via A* avoiding tile, push new route WebSocket. Hierarchical super-tiles reduce stored mapping size: check super-tile first, then drill down."
+    },
+    {
+      "q": "Why batch location updates client-side, and what breaks without it?",
+      "answer": "Har ping alag request = 1M+ QPS aur battery drain. Client har kuch tuples (lat,lng,ts) buffer karke batch bhejta hai: request count /10-100x kam, connection overhead kam. Trade-off: batch interval latency (traffic freshness). Navigation active hai to chhota batch (few sec), idle background bada batch. Server Cassandra write load bhi batching se proportional kam hota hai."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tile-math",
+      "text": "Zoom level z par duniya 2^z × 2^z tiles (256px). z=10 par kitne tiles? Ek phone viewport 1000×800px par kitne tiles (approx)?",
+      "hint": "z=10: 1024×1024 = 1M tiles. Viewport ~ 4×3.2 → 16-20 tiles."
+    },
+    {
+      "id": "geohash-prefix",
+      "text": "Points A=9q8yyk8, B=9q8yyk9, C=u4pruyd. Kaunse same 5-char prefix share karte hain? Area size relate karo — pehle 5 chars kitna bada region?",
+      "hint": "A aur B same prefix 9q8yy = same 5-char cell (~ few km). C alag continent area."
+    },
+    {
+      "id": "astar-trace",
+      "text": "5×5 grid, start (0,0) goal (4,4), Manhattan heuristic. Pehle 3 expansions likho — Dijkstra se kitna kam explore?",
+      "hint": "A* f = g+h; sirf goal ki taraf badhega zyadatar."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "geohash-enc",
+      "title": "Encode lat/lng to geohash",
+      "brief": "`encodeGeohash(lat, lng, precision)` banao. Duniya ko alternating lng/lat bits se refine karo, 5 bits = 1 base32 char. `BASE32` diya hai. SF (37.7749, −122.4194) precision 5 → `'9q8yy'`.",
+      "starterCode": "const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'\nfunction encodeGeohash(lat, lng, precision = 9) {\n  // TODO: ranges refine, bits accumulate\n  return ''\n}",
+      "tests": [
+        "assert.equal(encodeGeohash(37.7749, -122.4194, 5), '9q8yy', 'San Francisco geohash')",
+        "assert.equal(encodeGeohash(37.7749, -122.4194, 9).length, 9, 'precision length')",
+        "assert(encodeGeohash(37.7749, -122.4194, 9).startsWith('9q8yy'), 'longer precision same prefix')",
+        "assert.notEqual ? assert(encodeGeohash(0, 0, 5) !== '9q8yy', 'origin alag hai') : assert(encodeGeohash(0, 0, 5).length === 5, 'length 5')",
+        "assert.equal(encodeGeohash(57.64911, 10.40744, 5).length, 5, 'length maintained')"
+      ],
+      "solution": "const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'\nfunction encodeGeohash(lat, lng, precision = 9) {\n  let latRange = [-90, 90]\n  let lngRange = [-180, 180]\n  let hash = ''\n  let bits = 0\n  let bitWidth = 0\n  let isLng = true\n  while (hash.length < precision) {\n    const range = isLng ? lngRange : latRange\n    const value = isLng ? lng : lat\n    const mid = (range[0] + range[1]) / 2\n    const bit = value >= mid ? 1 : 0\n    if (bit) range[0] = mid\n    else range[1] = mid\n    isLng = !isLng\n    bits = (bits << 1) | bit\n    if (++bitWidth === 5) {\n      hash += BASE32[bits]\n      bits = 0\n      bitWidth = 0\n    }\n  }\n  return hash\n}"
+    },
+    {
+      "id": "astar",
+      "title": "A* pathfinding on grid",
+      "brief": "`aStar(grid, start, goal)` — grid 2D array, `1` = wall. Return path `[[r,c],...]` inclusive ya `null` agar no path. Manhattan heuristic.",
+      "starterCode": "function aStar(grid, start, goal) {\n  // TODO: open list f=g+h, cameFrom map\n  return null\n}",
+      "tests": [
+        "const g = [[0,0],[0,0]]\nconst p = aStar(g, [0,0], [1,1])\nassert.equal(p.length, 3, 'shortest path 3 cells')",
+        "const g = [[0]]\nconst p = aStar(g, [0,0], [0,0])\nassert.equal(p.length, 1, 'start=goal 1 cell')",
+        "const g = [[0,1],[1,0]]\nconst p = aStar(g, [0,0], [1,1])\nassert.equal(p, null, 'path blocked null')",
+        "const g = [[0,0,0],[1,1,0],[0,0,0]]\nconst p = aStar(g, [0,0], [2,2])\nassert(p !== null, 'path exists detour se')\nassert.equal(p.length, 5, 'detour length 5')"
+      ],
+      "solution": "function aStar(grid, start, goal) {\n  const key = ([r, c]) => r + ',' + c\n  const h = ([r, c]) => Math.abs(r - goal[0]) + Math.abs(c - goal[1])\n  const open = [{ pos: start, g: 0, f: h(start) }]\n  const cameFrom = new Map()\n  const gScore = new Map([[key(start), 0]])\n  while (open.length) {\n    open.sort((a, b) => a.f - b.f)\n    const { pos } = open.shift()\n    if (key(pos) === key(goal)) {\n      const path = [pos]\n      let cur = key(pos)\n      while (cameFrom.has(cur)) {\n        const prev = cameFrom.get(cur)\n        path.unshift(prev)\n        cur = key(prev)\n      }\n      return path\n    }\n    const [r, c] = pos\n    for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {\n      const nr = r + dr, nc = c + dc\n      if (nr < 0 || nc < 0 || nr >= grid.length || nc >= grid[0].length || grid[nr][nc] === 1) continue\n      const g = gScore.get(key(pos)) + 1\n      const k = nr + ',' + nc\n      if (g < (gScore.get(k) ?? Infinity)) {\n        gScore.set(k, g)\n        cameFrom.set(k, pos)\n        open.push({ pos: [nr, nc], g, f: g + h([nr, nc]) })\n      }\n    }\n  }\n  return null\n}"
+    }
+  ]
+}

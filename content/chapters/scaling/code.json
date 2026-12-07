@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "lru-cache",
+      "title": "LRU Cache — classic interview favourite",
+      "note": "Map ka insertion order hi LRU ka trick hai — sabse purani entry sabse pehle aati hai.",
+      "code": "class LRUCache {\n  constructor(capacity) {\n    this.capacity = capacity\n    this.map = new Map()   // insertion order = recency order\n  }\n\n  get(key) {\n    if (!this.map.has(key)) return undefined\n    const value = this.map.get(key)\n    this.map.delete(key)   // hata ke dobara daalo → ab ye freshest hai\n    this.map.set(key, value)\n    return value\n  }\n\n  put(key, value) {\n    if (this.map.has(key)) this.map.delete(key)\n    this.map.set(key, value)\n    if (this.map.size > this.capacity) {\n      // sabse purani (least recently used) key nikal do\n      this.map.delete(this.map.keys().next().value)\n    }\n  }\n}\n\nconst cache = new LRUCache(2)\ncache.put('a', 1)\ncache.put('b', 2)\ncache.get('a')     // 'a' ab fresh\ncache.put('c', 3)  // 'b' evict hua\n"
+    },
+    {
+      "id": "round-robin-lb",
+      "title": "Round Robin load balancer",
+      "note": "Sabse seedha LB algorithm — har request ko agle server par bhej do.",
+      "code": "class RoundRobinBalancer {\n  constructor(servers) {\n    this.servers = servers\n    this.index = 0\n  }\n\n  next() {\n    if (this.servers.length === 0) return null\n    const server = this.servers[this.index]\n    this.index = (this.index + 1) % this.servers.length\n    return server\n  }\n}\n\nconst lb = new RoundRobinBalancer(['s1', 's2', 's3'])\nlb.next() // s1\nlb.next() // s2\nlb.next() // s3\nlb.next() // wapas s1\n"
+    },
+    {
+      "id": "read-write-split",
+      "title": "Read/write split — master aur replicas",
+      "note": "Writes master par, reads replicas par — 90% load isi ek line se kam hota hai.",
+      "code": "class Database {\n  constructor(master, replicas) {\n    this.master = master\n    this.replicas = replicas\n    this.rr = 0\n  }\n\n  read(key) {\n    // reads ko replicas ke beech baanto\n    const replica = this.replicas[this.rr % this.replicas.length]\n    this.rr++\n    return replica.get(key)\n  }\n\n  write(key, value) {\n    // saare writes master par — replicas baad mein sync honge\n    return this.master.set(key, value)\n  }\n}\n\nconst db = new Database(new Map(), [new Map(), new Map()])\ndb.write('user:1', { name: 'Aisha' }) // master par\ndb.read('user:1')                     // replica par\n"
+    }
+  ]
+}

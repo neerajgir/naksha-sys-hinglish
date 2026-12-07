@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "bfs-crawl",
+      "title": "BFS crawler — frontier se page tak",
+      "note": "Directed graph par BFS: seed se shuru, dequeue → visit → naye links queue mein.",
+      "code": "function bfsCrawl(seedUrls, fetchPage) {\n  const frontier = [...seedUrls]   // FIFO queue\n  const seen = new Set()\n  const crawled = []\n\n  while (frontier.length > 0) {\n    const url = frontier.shift()\n    if (seen.has(url)) continue      // URL dedupe\n    seen.add(url)\n\n    const page = fetchPage(url)\n    crawled.push(url)\n\n    for (const link of page.links ?? []) {\n      if (!seen.has(link)) frontier.push(link)\n    }\n  }\n  return crawled\n}\n"
+    },
+    {
+      "id": "politeness-queue",
+      "title": "Politeness queue — ek host, ek request",
+      "note": "Host ke hisaab se queue baanto, taaki ek hi site par hammering na ho.",
+      "code": "class PolitenessQueues {\n  constructor() {\n    this.queues = new Map()   // host -> URLs array (FIFO)\n    this.lastHit = new Map()  // host -> last request timestamp\n    this.minGapMs = 500       // ek hi host ke beech kam se kam 500ms\n  }\n\n  enqueue(host, url) {\n    if (!this.queues.has(host)) this.queues.set(host, [])\n    this.queues.get(host).push(url)\n  }\n\n  nextReady(now) {\n    for (const [host, queue] of this.queues) {\n      if (queue.length === 0) continue\n      const last = this.lastHit.get(host) ?? 0\n      if (now - last >= this.minGapMs) {\n        this.lastHit.set(host, now)\n        return { host, url: queue.shift() }\n      }\n    }\n    return null   // abhi koi host ready nahi\n  }\n}\n"
+    },
+    {
+      "id": "content-hash-dedupe",
+      "title": "Content hash se duplicate detection",
+      "note": "URL de-dupe alag, content de-dupe alag — yahan content ka same hone par skip.",
+      "code": "// FNV-1a — fast, deterministic, browser mein chalta hai\nfunction contentHash(text) {\n  let h = 0x811c9dc5\n  for (let i = 0; i < text.length; i++) {\n    h ^= text.charCodeAt(i)\n    h = Math.imul(h, 0x01000193) >>> 0\n  }\n  return h >>> 0\n}\n\nclass ContentDeduper {\n  constructor() {\n    this.hashes = new Set()\n  }\n\n  isNew(html) {\n    const hash = contentHash(html.trim())\n    if (this.hashes.has(hash)) return false\n    this.hashes.add(hash)\n    return true\n  }\n}\n"
+    }
+  ]
+}

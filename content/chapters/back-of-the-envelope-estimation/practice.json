@@ -1,0 +1,142 @@
+{
+  "quiz": [
+    {
+      "q": "Neeche diye operations mein sabse fast kaunsa hai?",
+      "options": [
+        "L1 cache access (0.5 ns)",
+        "Main memory access (100 ns)",
+        "SSD random read (150 µs)",
+        "HDD random seek (10 ms)"
+      ],
+      "answer": 0,
+      "why": "L1 cache 0.5 ns = sabse fast; memory 100 ns se shuru karke SSD aur HDD tak jate jao — HDD sabse slow hai isliye seek se bachna hai."
+    },
+    {
+      "q": "99.99% availability (four nines) ka yearly downtime kitna hota hai?",
+      "options": [
+        "~8.8 hours/year",
+        "~52 minutes/year",
+        "~3.65 days/year",
+        "~5.3 minutes/year"
+      ],
+      "answer": 1,
+      "why": "99.99% → ~52 min/year. 8.8 hours 99.9% ka hai, 3.65 days 99% ka, aur 5.3 minutes 99.999% ka — nines har baar 10x kam downtime."
+    },
+    {
+      "q": "Twitter wale example mein average QPS ~3500 aaya. Peak QPS kitna assume karenge?",
+      "options": [
+        "~700 QPS",
+        "~3500 QPS",
+        "~7000 QPS",
+        "~35,000 QPS"
+      ],
+      "answer": 2,
+      "why": "Traffic uniform nahi hoti — standard thumb rule hai peak = 2× average, isliye 3500 × 2 ≈ 7000 QPS."
+    },
+    {
+      "q": "150M DAU × 2 tweets × 10% media × 1 MB, aur 5 years retention — total media storage aayega?",
+      "options": [
+        "30 TB (5 years ka total)",
+        "~42 GB (5 years ka total)",
+        "30 TB per day → 5 saal mein ~55 PB",
+        "55 TB total"
+      ],
+      "answer": 2,
+      "why": "30 TB roz ka hai; 30 TB × 365 × 5 ≈ 54,750 TB ≈ 55 PB — unit aur time-frame dono mix karna estimation ka classic mistake hai."
+    },
+    {
+      "q": "Back-of-the-envelope estimate shuru karte hi sabse pehle kya karna chahiye?",
+      "options": [
+        "Exact calculator kholo aur 3 digit tak divide karo",
+        "Assumptions likh do (users, retention, QPS waghera), phir round karte jao",
+        "Seedhe server count batao — baaki interviewer khud adjust kar lega",
+        "Pooch lo ki exact number hi chahiye ya formula hi kaafi hai"
+      ],
+      "answer": 1,
+      "why": "Assumptions likhna zaroori hai — baaki calculations unhi se nikalti hain, aur interviewer ko tera process dikhta hai. Precision baad ki cheez hai, rounding se bachaa jata hai."
+    },
+    {
+      "q": "HDD random seek (10 ms) main memory access (100 ns) se kitna slow hai?",
+      "options": [
+        "~10 guna",
+        "~1,000 guna",
+        "~1,00,000 guna",
+        "Dono lagbhag barabar hain"
+      ],
+      "answer": 2,
+      "why": "10 ms = 10,000,000 ns, memory = 100 ns → 10,000,000 / 100 = 1,00,000 guna. Isi liye interview mein bologe 'disk seek se bacho, cache lagao'."
+    }
+  ],
+  "questions": [
+    {
+      "q": "Estimate the QPS and storage requirements for a Twitter-like service with 300 million monthly active users.",
+      "answer": "Pehle assumptions likhta hoon: 300M MAU, 50% DAU = 150M, har user 2 tweets/day, 10% tweets mein media (1 MB), retention 5 years. QPS: 150M × 2 = 300M tweets/day ÷ 86,400 sec ≈ 3500 average QPS, peak = 2× ≈ 7000 QPS. Storage: 300M × 10% × 1 MB = 30 TB/day; 5 years = 30 TB × 365 × 5 ≈ 55 PB. Text storage negligible hai (140 bytes × 300M ≈ 42 GB/day), isliye main sirf media count kar raha hoon — ye bhi ek decision hai. Round-off khud bata deta hoon: 'exact 3472 hai par 3500 maan lo.'"
+    },
+    {
+      "q": "Which latency numbers do you remember, and how do they influence your design decisions?",
+      "answer": "Main 4 anchor numbers yaad rakhta hoon: L1 cache 0.5 ns, main memory 100 ns, SSD random read 150 µs, data center round-trip 500 µs (inter-region 150 ms). Design par impact: (1) memory vs disk ka 100,000x gap — isliye read-heavy path par cache mandatory hai, (2) network trip = hazaron memory accesses — isliye chhota data batch karke lo, N+1 queries mat maro, (3) inter-region 150 ms — isliye data user ke paas rakho (CDN/geo-replication), aur internet par compress karo. Ye numbers ratta nahi hain, relative order yaad hai isliye 'cache kyun zaroori' instantly justify ho jata hai."
+    },
+    {
+      "q": "Our system promises 99.99% availability. What does that mean in practice, and what does it cost?",
+      "answer": "99.99% = four nines = saal mein ~52 minutes downtime allowance. Compare: 99% = 3.65 days, 99.9% = 8.8 hours, 99.999% = 5.3 minutes. Har extra nine matlab downtime 10x kam, aur uske liye redundancy chahiye — multiple availability zones, load balancers, replicas, failover automation — jo paisa lagata hai. Practically: 52 minutes mein incident detect + failover dono hona chahiye, isliye monitoring aur automated recovery bhi us budget ka hissa hai. Cloud providers (AWS/GCP/Azure) apna SLA 99.9% ya usse upar rakhte hain, to hum bhi wahi realistic target se shuru karte hain."
+    },
+    {
+      "q": "How do you keep a back-of-the-envelope estimate from going off the rails during an interview?",
+      "answer": "Chaar rules: (1) Assumptions pehle likho — 300M MAU, 50% DAU jaise; interviewer correct kar sakega, phir baaki calculation unhi par chalegi. (2) Round karo — 99987/9.1 ko 100000/10 = 10000 bana do; speed > precision. (3) Units hamesha label karo — '5 MB' likho, sirf '5' nahi; TB aur PB mix karna classic bug hai. (4) Scenario checklist follow karo: QPS, peak QPS, storage, cache size, number of servers — last mein answer ko hardware se sanity-check karo (7000 QPS ÷ 500 QPS/server ≈ 14 servers). Iske baad jo bhi number aaye, interviewer usse accept karega kyunki process solid hai."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "twitter-recalc",
+      "text": "Twitter wala example khud dobara chala: assumptions se shuru karke (300M MAU, 50% DAU, 2 tweets/day, 10% media, 5-year retention) DAU, tweets/day, average QPS, peak QPS, daily media storage aur 5-year storage — sab beech ke steps ke saath likho. End mein check kar ki numbers lesson se match ho rahe hain (3500, 7000, 30 TB, 55 PB).",
+      "hint": "Ek din = 86,400 seconds; 1 MB = 10^6 bytes (decimal) — storage wahan, powers-of-two yahan mix mat karo."
+    },
+    {
+      "id": "nines-table",
+      "text": "Availability ka table banao: 99%, 99.9%, 99.99%, 99.999%, 99.9999% — har row mein yearly downtime (days/hours/minutes/seconds mein). Phir ek line likho: 99.9% se 99.999% tak pahunchne ke liye system mein kya chahiye hoga.",
+      "hint": "365 × 24 × 60 × 60 = 315,360,000 seconds per year; uska 1%, 0.1%, 0.01%... lo."
+    },
+    {
+      "id": "latency-order",
+      "text": "Diye hue numbers ko fastest se slowest par order karo: L1 0.5 ns, memory 100 ns, SSD 150 µs, HDD 10 ms, DC round-trip 500 µs, inter-region 150 ms. Phir batao: (a) kis gap ko cache bridge karti hai, (b) kis gap ko CDN/geo-placement, (c) 500 µs vs 150 ms ka design par kya asar.",
+      "hint": "Unit pehle normalise karo (sab ms ya sab ns) — phir order apne aap sahi niklega."
+    },
+    {
+      "id": "rounding-drill",
+      "text": "Mentally solve karo, rounding use karke (ek line per calculation): (a) 99987 ÷ 9.1, (b) 987,654 × 3, (c) 4,990,000 ÷ 4,999, (d) ek saal mein kitne seconds. Phir batao kaunsa calculation hai jahan rounding karni hi mat — kyunki wahan answer crucial hai.",
+      "hint": "Pehle dono operands ko nearest 'nice' number banao — 9.1 → 10, 987,654 → 1000000."
+    }
+  ],
+  "challenges": [
+    {
+      "id": "format-bytes",
+      "title": "formatBytes — powers of two ka helper",
+      "brief": "Ek function `formatBytes(bytes)` likho jo bytes ko human-readable string banaye, base 1024 se: units `B, KB, MB, GB, TB, PB`. Rule: `bytes` 1024 se chhota ho to integer bytes with `B` warna value ko 1024 se divide karte jao jab tak next unit ki limit na paar ho. Number mein max 1 decimal aaye aur trailing `.0` hata do (jaise `1 KB`, `1.5 KB`). `0` par string `'0 B'`.",
+      "starterCode": "function formatBytes(bytes) {\n  // TODO: units array banao ['B', 'KB', 'MB', 'GB', 'TB', 'PB']\n  // TODO: 1024 se divide karte jao jab tak value < 1024 na ho (index ke saath)\n  // TODO: 1 decimal round karo, trailing .0 hatao, unit ke saath string return\n}\n",
+      "tests": [
+        "assert.equal(formatBytes(0), '0 B', '0 bytes = \"0 B\"')",
+        "assert.equal(formatBytes(512), '512 B', '1024 se chhota = integer bytes')",
+        "assert.equal(formatBytes(1024), '1 KB', '1024 B = exactly 1 KB')",
+        "assert.equal(formatBytes(1536), '1.5 KB', '1.5 KB — decimal point ke saath')",
+        "assert.equal(formatBytes(1048576), '1 MB', '1024² = 1 MB')",
+        "assert.equal(formatBytes(1572864), '1.5 MB', '1.5 MB')",
+        "assert.equal(formatBytes(5 * 1024 ** 3), '5 GB', '5 GB — bada number bhi sahi unit')",
+        "assert.equal(formatBytes(30 * 1024 ** 4), '30 TB', '30 TB — storage estimate wala use case')"
+      ],
+      "solution": "function formatBytes(bytes) {\n  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']\n  let value = bytes\n  let i = 0\n  // 1024 se divide karte jao jab tak current unit ki limit paar na ho jaye\n  while (value >= 1024 && i < units.length - 1) {\n    value = value / 1024\n    i++\n  }\n  // B mein integer, baaki mein max 1 decimal (trailing .0 Math.round se hat jata hai)\n  const num = i === 0 ? Math.round(value) : Math.round(value * 10) / 10\n  return `${num} ${units[i]}`\n}"
+    },
+    {
+      "id": "estimate-qps",
+      "title": "QPS estimator — DAU se peak QPS",
+      "brief": "Ek function `estimateQps({ dau, actionsPerUser, peakMultiplier = 2 })` likho jo `{ avgQps, peakQps }` return kare, dono integers. `avgQps = Math.round(dau × actionsPerUser ÷ 86400)` (86400 = ek din ke seconds). `peakQps = Math.round(avgQps × peakMultiplier)` — peakMultiplier default 2 (standard 2× spike rule).",
+      "starterCode": "function estimateQps({ dau, actionsPerUser, peakMultiplier = 2 }) {\n  // TODO: daily actions nikalo → 86400 se divide → Math.round se avgQps\n  // TODO: avgQps par peakMultiplier lagakar peakQps banao\n}\n",
+      "tests": [
+        "const r = estimateQps({ dau: 150e6, actionsPerUser: 2 })\nassert.equal(r.avgQps, 3472, '150M DAU × 2 = 300M actions/day ÷ 86400 ≈ 3472')\nassert.equal(r.peakQps, 6944, 'default peak = 2× average (≈7000, lesson wala rule)')",
+        "const r = estimateQps({ dau: 864000, actionsPerUser: 10 })\nassert.equal(r.avgQps, 100, '864k DAU × 10 = 8.64M/day ÷ 86400 = 100 QPS exact')\nassert.equal(r.peakQps, 200, 'peakMultiplier default 2 hona chahiye')",
+        "const r = estimateQps({ dau: 864000, actionsPerUser: 10, peakMultiplier: 3 })\nassert.equal(r.peakQps, 300, 'custom peak multiplier 3 kaam kare')",
+        "const r = estimateQps({ dau: 216000, actionsPerUser: 1 })\nassert.equal(r.avgQps, 3, '2.5 QPS → Math.round se 3')\nassert.equal(r.peakQps, 6, 'peak bhi rounded avg se hi nikle')"
+      ],
+      "solution": "function estimateQps({ dau, actionsPerUser, peakMultiplier = 2 }) {\n  const dailyActions = dau * actionsPerUser\n  const avgQps = Math.round(dailyActions / 86400)   // 86400 = 24 × 60 × 60\n  const peakQps = Math.round(avgQps * peakMultiplier) // 2× spike rule\n  return { avgQps, peakQps }\n}"
+    }
+  ]
+}

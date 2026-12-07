@@ -1,0 +1,28 @@
+{
+  "snippets": [
+    {
+      "id": "latency-numbers",
+      "title": "Latency numbers — ns mein sab kuch",
+      "note": "2020 ke latency numbers ek jagah, aur ek helper jo unhe ns/µs/ms mein readable banaye.",
+      "code": "// Har cheez nanoseconds mein — comparison tabhi easy hai jab unit same ho\nconst LATENCY_NS = {\n  'L1 cache': 0.5,\n  'L2 cache': 7,\n  'main memory': 100,\n  'SSD random read': 150_000,        // 150 µs\n  'HDD random seek': 10_000_000,     // 10 ms\n  'data center round-trip': 500_000,  // 500 µs\n  'inter-region data center': 150_000_000 // 150 ms\n}\n\nfunction readable(ns) {\n  if (ns < 1_000) return `${ns} ns`\n  if (ns < 1_000_000) return `${ns / 1_000} µs`\n  if (ns < 1_000_000_000) return `${ns / 1_000_000} ms`\n  return `${ns / 1_000_000_000} s`\n}\n\nreadable(LATENCY_NS['HDD random seek']) // '10 ms' — memory se 1 lakh guna slow\n"
+    },
+    {
+      "id": "availability-nines",
+      "title": "Availability → saal mein itna downtime",
+      "note": "Percentage ko downtime mein badalne wala helper — 99.9% ka matlab 8.8 hours saal mein.",
+      "code": "// Availability % se yearly downtime nikalte hain (nines wala scene)\nfunction downtimePerYear(availability) {\n  const yearMs = 365 * 24 * 60 * 60 * 1000\n  const down = yearMs * (1 - availability)\n  if (down >= 86_400_000) return (down / 86_400_000).toFixed(2) + ' days'   // 99%   → 3.65 days\n  if (down >= 3_600_000) return (down / 3_600_000).toFixed(1) + ' hours'     // 99.9% → 8.8 hours\n  if (down >= 60_000) return (down / 60_000).toFixed(1) + ' minutes'         // 99.99% → 52.6 minutes\n  return (down / 1_000).toFixed(1) + ' seconds'                              // 99.9999% → 31.5 seconds\n}\n\ndowntimePerYear(0.999)   // '8.8 hours'\ndowntimePerYear(0.99999) // '5.3 minutes' — har extra nine = 10x kam downtime\n"
+    },
+    {
+      "id": "twitter-estimate",
+      "title": "Twitter jaisi service ki QPS + storage estimate",
+      "note": "Lesson wala poora example runnable form mein — assumptions feed karo, QPS aur bytes nikal aayenge.",
+      "code": "function twitterEstimate() {\n  const mau = 300e6                    // assumptions (interview mein likh lo)\n  const dau = mau * 0.5                // 150M DAU\n  const tweetsPerDay = dau * 2         // 2 tweets/user/day = 300M tweets\n\n  const avgQps = Math.round(tweetsPerDay / (24 * 3600)) // ~3472 ≈ 3500\n  const peakQps = avgQps * 2                               // ~7000 (traffic spike 2x)\n\n  // media wale tweets = 10%, har media 1 MB (decimal, 1e6 bytes)\n  const mediaBytesPerDay = tweetsPerDay * 0.10 * 1e6      // 3e13 = 30 TB/day\n  const fiveYearBytes = mediaBytesPerDay * 365 * 5        // ~54.75 PB\n\n  return { dau, tweetsPerDay, avgQps, peakQps, mediaBytesPerDay, fiveYearBytes }\n}\n\ntwitterEstimate().avgQps // 3472 — interviewer ke saath ye steps bolte jao\n"
+    },
+    {
+      "id": "rough-rounding",
+      "title": "Rounding drill — 99987/9.1 ≈ 100000/10",
+      "note": "Dono operands ko nearest power of ten par round karo — jawab turant, precision ka pressure nahi.",
+      "code": "// Estimation ki jaan: round karo, exact mat bano\nfunction roundToPowerOfTen(n) {\n  return Math.pow(10, Math.round(Math.log10(n)))\n}\n\nfunction roughDivide(a, b) {\n  const na = roundToPowerOfTen(a)   // 99987 → 100000\n  const nb = roundToPowerOfTen(b)   // 9.1 → 10\n  return { a: na, b: nb, result: na / nb }\n}\n\nroughDivide(99987, 9.1) // { a: 100000, b: 10, result: 10000 } — bas itna kaafi hai\n"
+    }
+  ]
+}

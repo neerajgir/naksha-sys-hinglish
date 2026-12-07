@@ -1,0 +1,22 @@
+{
+  "snippets": [
+    {
+      "id": "ttl-cache",
+      "title": "Redis-style TTL location cache",
+      "note": "TTL expire = user inactive. Isi trick se nearby friends list khud-ba-khud saaf ho jaati hai.",
+      "code": "class TtlLocationCache {\n  constructor(ttlMs) {\n    this.ttlMs = ttlMs\n    this.store = new Map()   // userId -> { lat, lng, ts }\n  }\n\n  update(userId, lat, lng, now = Date.now()) {\n    this.store.set(userId, { lat, lng, ts: now })\n  }\n\n  get(userId, now = Date.now()) {\n    const entry = this.store.get(userId)\n    if (!entry) return null\n    if (now - entry.ts > this.ttlMs) {\n      this.store.delete(userId)   // lazy expiry — read par check\n      return null\n    }\n    return entry\n  }\n\n  activeUsers(now = Date.now()) {\n    const out = []\n    for (const id of this.store.keys()) {\n      if (this.get(id, now)) out.push(id)\n    }\n    return out\n  }\n}\n\nconst cache = new TtlLocationCache(10 * 60 * 1000) // 10 min\ncache.update('u1', 28.61, 77.20)\ncache.get('u1')\n"
+    },
+    {
+      "id": "nearby-filter",
+      "title": "5-mile radius filter",
+      "note": "Haversine se distance nikaalo, threshold ke andar walon ko hi push karo — bandwidth bachao.",
+      "code": "function distanceMiles(a, b) {\n  const R = 3958.8 // Earth radius in miles\n  const toRad = (d) => (d * Math.PI) / 180\n  const dLat = toRad(b.lat - a.lat)\n  const dLng = toRad(b.lng - a.lng)\n  const h =\n    Math.sin(dLat / 2) ** 2 +\n    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2\n  return 2 * R * Math.asin(Math.sqrt(h))\n}\n\nfunction nearbyFriends(myLocation, friends, radiusMiles = 5) {\n  return friends\n    .filter((f) => f.online)\n    .map((f) => ({ ...f, distance: distanceMiles(myLocation, f) }))\n    .filter((f) => f.distance <= radiusMiles)\n    .sort((a, b) => a.distance - b.distance)\n    .slice(0, 20)   // ek page\n}\n"
+    },
+    {
+      "id": "pubsub-bus",
+      "title": "In-memory pub/sub bus (Redis pub/sub ka mini model)",
+      "note": "Channel par publish → saare subscribers ko message. Per-user channel = wahi pattern.",
+      "code": "class PubSubBus {\n  constructor() {\n    this.channels = new Map() // channel -> Set<handler>\n  }\n\n  subscribe(channel, handler) {\n    if (!this.channels.has(channel)) this.channels.set(channel, new Set())\n    this.channels.get(channel).add(handler)\n    return () => this.channels.get(channel)?.delete(handler) // unsubscribe fn\n  }\n\n  publish(channel, payload) {\n    const handlers = this.channels.get(channel)\n    if (!handlers) return 0   // fire-and-forget: koi listener nahi = drop\n    for (const h of handlers) h(payload)\n    return handlers.size\n  }\n}\n\nconst bus = new PubSubBus()\nconst unsub = bus.subscribe('user:42:loc', (msg) => console.log('friend got', msg))\nbus.publish('user:42:loc', { lat: 28.61, lng: 77.2 })\nunsub()\n"
+    }
+  ]
+}
